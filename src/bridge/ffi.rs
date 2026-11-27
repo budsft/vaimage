@@ -44,6 +44,7 @@ pub mod ffi {
         fn src_width(self: &FrameHandle) -> u32;
         fn src_height(self: &FrameHandle) -> u32;
         fn pixels(self: &FrameHandle) -> &[u8];
+        fn key(self: &FrameHandle) -> u64;
         fn clone_handle(self: &FrameHandle) -> Box<FrameHandle>;
     }
 }

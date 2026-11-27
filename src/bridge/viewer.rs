@@ -13,6 +13,8 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qproperty(i64, frame_id)]
+        /// The image likely to be shown next, once decoded (texture pre-upload).
+        #[qproperty(i64, preload_frame_id)]
         #[qproperty(i32, index)]
         #[qproperty(i32, count)]
         #[qproperty(QString, file_name)]
@@ -111,6 +113,8 @@ struct Inner {
     /// early-decode thread (so the loader must not decode it again).
     startup_pending: Option<usize>,
     switching: bool,
+    /// Frame handed to the canvas as `preload_frame_id`.
+    preloaded: Option<Arc<Frame>>,
     /// A viewport change is queued (width and height are applied together).
     target_pending: bool,
     nav_t0: Instant,
@@ -120,6 +124,7 @@ struct Inner {
 
 pub struct ViewerRust {
     frame_id: i64,
+    preload_frame_id: i64,
     index: i32,
     count: i32,
     file_name: QString,
@@ -151,6 +156,7 @@ impl Default for ViewerRust {
     fn default() -> Self {
         Self {
             frame_id: 0,
+            preload_frame_id: 0,
             index: 0,
             count: 0,
             file_name: QString::default(),
@@ -232,6 +238,7 @@ impl cxx_qt::Initialize for qobject::Viewer {
             startup_frame: None,
             startup_pending: None,
             switching: false,
+            preloaded: None,
             nav_t0: Instant::now(),
             target_pending: false,
             bench_left: 0,
@@ -435,6 +442,9 @@ impl qobject::Viewer {
     }
 
     fn on_decoded(mut self: Pin<&mut Self>, key: Key, res: Result<Arc<Frame>, String>, ms: f64) {
+        if res.is_ok() && !key.full && key.source == self.inner().source_id && key.index != self.inner().current {
+            self.as_mut().update_preload();
+        }
         let (relevant, showing_this, better_shown, name) = {
             let inner = self.inner();
             let relevant = key.source == inner.source_id && key.index == inner.current;
@@ -504,7 +514,39 @@ impl qobject::Viewer {
             None if !already => self.as_mut().set_loading(true),
             _ => {}
         }
-        self.request_window();
+        self.as_mut().request_window();
+        self.update_preload();
+    }
+
+    /// Index we expect to show next (direction of travel, no container hop).
+    fn next_index(&self) -> Option<usize> {
+        let inner = self.inner();
+        let len = inner.source.as_ref()?.len() as i64;
+        let i = inner.current as i64 + if inner.direction < 0 { -1 } else { 1 };
+        if (0..len).contains(&i) {
+            Some(i as usize)
+        } else if self.wrap_around && len > 1 {
+            Some(i.rem_euclid(len) as usize)
+        } else {
+            None
+        }
+    }
+
+    /// Hand the next image to the canvas so its texture is uploaded while idle.
+    fn update_preload(mut self: Pin<&mut Self>) {
+        let sid = self.inner().source_id;
+        let want = self.next_index().and_then(|i| self.inner().loader.best_cached(sid, i));
+        let same = match (&want, &self.inner().preloaded) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let id = want.as_ref().map_or(0, |f| frame::publish(f.clone()));
+        self.as_mut().inner_mut().preloaded = want;
+        self.set_preload_frame_id(id);
     }
 
     /// Tell the loader what we want: current entry first, then neighbours in

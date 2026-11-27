@@ -89,12 +89,37 @@ QSGMaterialShader *CanvasMaterial::createShader(QSGRendererInterface::RenderMode
     return new CanvasShader;
 }
 
+/// Invisible 1x1 quad that samples the preload texture: drawing it makes the
+/// renderer upload the texture (and build its mipmaps) ahead of time, while
+/// it contributes nothing to the output (transparent background, no image).
+struct PreloadNode : QSGGeometryNode
+{
+    QSGGeometry geom{QSGGeometry::defaultAttributes_Point2D(), 4};
+    CanvasMaterial mat;
+
+    explicit PreloadNode(QSGTexture *dummy)
+    {
+        geom.setDrawingMode(QSGGeometry::DrawTriangleStrip);
+        QSGGeometry::updateRectGeometry(&geom, QRectF(0, 0, 1, 1));
+        setGeometry(&geom);
+        setMaterial(&mat);
+        mat.dummy = dummy;
+        mat.radius = 0;
+        mat.size[0] = mat.size[1] = 1;
+        std::fill(std::begin(mat.bg), std::end(mat.bg), 0.f); // draws nothing
+    }
+};
+
 struct CanvasNode : QSGGeometryNode
 {
     QSGGeometry geom{QSGGeometry::defaultAttributes_Point2D(), 4};
     CanvasMaterial mat;
     QSGTexture *tex = nullptr;
+    quint64 texKey = 0;
+    QSGTexture *pre = nullptr;
+    quint64 preKey = 0;
     QSGTexture *dummy = nullptr;
+    PreloadNode *preNode = nullptr;
 
     explicit CanvasNode(QQuickWindow *w)
     {
@@ -108,14 +133,46 @@ struct CanvasNode : QSGGeometryNode
     }
     ~CanvasNode() override
     {
+        // Child nodes are deleted by QSGNode (OwnedByParent) before textures go.
         delete tex;
+        delete pre;
         delete dummy;
     }
-    void setTexture(QSGTexture *t)
+    void setTexture(QSGTexture *t, quint64 key)
     {
-        delete tex;
+        if (t != tex)
+            delete tex;
         tex = t;
+        texKey = key;
         mat.texture = t;
+    }
+    /// Takes ownership; nullptr clears the preload.
+    void setPreload(QSGTexture *t, quint64 key)
+    {
+        if (pre && pre != t)
+            delete pre;
+        pre = t;
+        preKey = t ? key : 0;
+        if (t && !preNode) {
+            preNode = new PreloadNode(dummy);
+            preNode->setFlag(QSGNode::OwnedByParent, true);
+            appendChildNode(preNode);
+        }
+        if (preNode) {
+            preNode->mat.texture = t;
+            preNode->markDirty(QSGNode::DirtyMaterial);
+        }
+    }
+    /// The frame about to be shown was preloaded: adopt its texture.
+    bool adoptPreload(quint64 key)
+    {
+        if (!pre || key == 0 || key != preKey)
+            return false;
+        QSGTexture *t = pre;
+        pre = nullptr;
+        setPreload(nullptr, 0);
+        setTexture(t, key);
+        return true;
     }
 };
 
@@ -123,6 +180,21 @@ void dropFrame(void *p)
 {
     if (p)
         (void)rust::Box<FrameHandle>::from_raw(static_cast<FrameHandle *>(p));
+}
+
+/// Texture for a frame, wrapping the Rust buffer without copying; the QImage
+/// keeps its own reference to the frame until the upload has consumed it.
+QSGTexture *makeTexture(QQuickWindow *w, const FrameHandle &f)
+{
+    auto px = f.pixels();
+    auto *ref = f.clone_handle().into_raw();
+    QImage img(px.data(), int(f.width()), int(f.height()), qsizetype(f.stride()),
+               QImage::Format_RGBA8888_Premultiplied, dropFrame, ref);
+    QSGTexture *t = w->createTextureFromImage(img, QQuickWindow::TextureHasMipmaps);
+    // Mipmaps are only generated if requested before the (possibly early) upload.
+    t->setFiltering(QSGTexture::Linear);
+    t->setMipmapFiltering(QSGTexture::Linear);
+    return t;
 }
 
 // EXIF orientation as a 2x2 matrix [a b; c d] mapping image axes to display
@@ -163,6 +235,24 @@ ImageCanvas::ImageCanvas(QQuickItem *parent)
 ImageCanvas::~ImageCanvas()
 {
     releaseFrame();
+    dropFrame(m_preload);
+}
+
+void ImageCanvas::setPreloadFrameId(qint64 id)
+{
+    if (id == m_preloadId)
+        return;
+    m_preloadId = id;
+    dropFrame(m_preload);
+    m_preload = nullptr;
+    if (id > 0) {
+        rust::Box<FrameHandle> h = frame_acquire(id);
+        if (h->valid())
+            m_preload = h.into_raw();
+    }
+    m_preloadDirty = true;
+    update();
+    Q_EMIT preloadFrameIdChanged();
 }
 
 void ImageCanvas::releaseFrame()
@@ -478,6 +568,7 @@ void ImageCanvas::releaseResources()
 {
     // Node (and its textures) is destroyed by the scene graph.
     m_textureDirty = true;
+    m_preloadDirty = true;
 }
 
 QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
@@ -486,22 +577,26 @@ QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     if (!node) {
         node = new CanvasNode(window());
         m_textureDirty = true;
+        m_preloadDirty = true;
     }
 
     if (m_textureDirty) {
         m_textureDirty = false;
         if (m_frame && m_frame->valid()) {
-            // Wrap the Rust buffer; the QImage keeps its own reference to the
-            // frame until the texture upload has consumed it.
-            auto px = m_frame->pixels();
-            auto *ref = m_frame->clone_handle().into_raw();
-            QImage img(px.data(), int(m_frame->width()), int(m_frame->height()), qsizetype(m_frame->stride()),
-                       QImage::Format_RGBA8888_Premultiplied, dropFrame, ref);
-            QSGTexture *t = window()->createTextureFromImage(img, QQuickWindow::TextureHasMipmaps);
-            node->setTexture(t);
+            const quint64 key = m_frame->key();
+            if (key != node->texKey && !node->adoptPreload(key))
+                node->setTexture(makeTexture(window(), *m_frame), key);
         } else {
-            node->setTexture(nullptr);
+            node->setTexture(nullptr, 0);
         }
+    }
+    if (m_preloadDirty) {
+        m_preloadDirty = false;
+        const quint64 key = m_preload && m_preload->valid() ? m_preload->key() : 0;
+        if (key == 0 || key == node->texKey)
+            node->setPreload(nullptr, 0);
+        else if (key != node->preKey)
+            node->setPreload(makeTexture(window(), *m_preload), key);
     }
 
     const QRectF r = boundingRect();

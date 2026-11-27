@@ -95,6 +95,11 @@ impl FrameHandle {
     pub fn pixels(&self) -> &[u8] {
         self.f().map_or(&[], |f| f.bytes())
     }
+    /// Identity of the underlying frame (stable while it is alive), so the
+    /// canvas can recognise a frame whose texture it already uploaded.
+    pub fn key(&self) -> u64 {
+        self.0.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize as u64)
+    }
     pub fn clone_handle(&self) -> Box<FrameHandle> {
         Box::new(FrameHandle(self.0.clone()))
     }
@@ -102,7 +107,7 @@ impl FrameHandle {
 
 static NEXT_ID: AtomicI64 = AtomicI64::new(1);
 static REGISTRY: Mutex<Vec<(i64, Arc<Frame>)>> = Mutex::new(Vec::new());
-const REGISTRY_KEEP: usize = 4;
+const REGISTRY_KEEP: usize = 8;
 
 /// Make a frame available to the render item under a fresh id.
 pub fn publish(frame: Arc<Frame>) -> i64 {
