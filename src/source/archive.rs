@@ -11,7 +11,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex};
 
 use super::{sorted_by_name, Source};
 use crate::decode::is_image_name;
@@ -51,8 +51,8 @@ const AE_IFREG: u32 = 0o100000;
 /// How many image entries before the target are kept when walking past them.
 const STASH_WINDOW: usize = 6;
 const STASH_MAX_BYTES: usize = 256 << 20;
-/// Archives up to this size keep every image's bytes from the listing pass
-/// (which has to decompress solid archives anyway), making reads instant.
+/// Archives up to this size get every image's bytes preloaded, making reads
+/// instant and out-of-order prefetch cheap even for solid archives.
 const PRELOAD_MAX_ARCHIVE: u64 = 256 << 20;
 
 struct Reader {
@@ -142,33 +142,68 @@ struct State {
     stash_bytes: usize,
 }
 
+/// Image bytes captured ahead of time, by archive index.
+#[derive(Default)]
+struct PreloadState {
+    data: HashMap<usize, Vec<u8>>,
+    /// Archive index of the next header the background preloader will read.
+    pos: usize,
+    /// A background preloader is still running.
+    active: bool,
+    /// The source is gone: stop preloading.
+    stop: bool,
+}
+
+#[derive(Default)]
+struct Preload {
+    st: Mutex<PreloadState>,
+    cv: Condvar,
+}
+
+/// Compressed tar streams: listing them means decompressing all of them.
+const STREAM_EXTS: &[&str] = &["gz", "tgz", "bz2", "tbz2", "tbz", "xz", "txz", "zst", "tzst", "lz", "lzma", "tlz"];
+/// For those, the first image is shown before the listing ends only if the
+/// first few image entries arrive in sorted order (i.e. it is page 1).
+const SORTED_PROBE: usize = 4;
+
+fn wanted(regular: bool, name: &str) -> bool {
+    regular && is_image_name(name) && !name.starts_with("__MACOSX/")
+}
+
 pub struct ArchiveSource {
     path: PathBuf,
     /// (archive-order header index, name), naturally sorted.
     entries: Vec<(usize, String)>,
     image_order: Vec<usize>,
-    /// Bytes captured during the listing pass, by archive index.
-    preloaded: HashMap<usize, Vec<u8>>,
+    preload: Arc<Preload>,
     state: Mutex<State>,
 }
 
+impl Drop for ArchiveSource {
+    fn drop(&mut self) {
+        self.preload.st.lock().unwrap().stop = true;
+        self.preload.cv.notify_all();
+    }
+}
+
 impl ArchiveSource {
-    pub fn open(path: &Path) -> io::Result<Self> {
-        let preload = std::fs::metadata(path).is_ok_and(|m| m.len() <= PRELOAD_MAX_ARCHIVE);
-        let mut preloaded = HashMap::new();
-        let mut r = Reader::open(path)?;
-        let mut raw = Vec::new();
-        while let Some((regular, name, size)) = r.next_header()? {
-            let idx = r.next - 1;
-            if regular && is_image_name(&name) && !name.starts_with("__MACOSX/") {
-                raw.push((idx, name));
-                if preload {
-                    preloaded.insert(idx, r.read_data(size)?);
-                    continue;
-                }
+    /// Formats with an index or skippable entries (7z, rar, plain tar, iso…)
+    /// are listed without decompressing, and a background thread preloads
+    /// image bytes in archive order. Compressed tar streams can only be
+    /// listed by decompressing them, so that single pass keeps the bytes;
+    /// `on_first` then gets the first image early if the archive looks sorted.
+    pub fn open(path: &Path, on_first: Option<&mut dyn FnMut(&str, &[u8])>) -> io::Result<Self> {
+        let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= PRELOAD_MAX_ARCHIVE);
+        let stream = STREAM_EXTS.contains(&crate::decode::ext_of(&path.to_string_lossy()).as_str());
+        let preload = Arc::new(Preload::default());
+        let raw = if stream {
+            Self::list_stream(path, small, &preload, on_first)?
+        } else {
+            if small {
+                Self::spawn_preloader(path, &preload);
             }
-            r.skip();
-        }
+            Self::list_skipping(path)?
+        };
         let names: Vec<String> = raw.iter().map(|e| e.1.clone()).collect();
         let entries: Vec<(usize, String)> = sorted_by_name(&names).into_iter().map(|i| raw[i].clone()).collect();
         let mut image_order: Vec<usize> = entries.iter().map(|e| e.0).collect();
@@ -177,14 +212,117 @@ impl ArchiveSource {
             path: path.to_path_buf(),
             entries,
             image_order,
-            preloaded,
+            preload,
             state: Mutex::new(State { cursor: None, stash: HashMap::new(), stash_bytes: 0 }),
         })
     }
 
+    fn list_skipping(path: &Path) -> io::Result<Vec<(usize, String)>> {
+        let mut r = Reader::open(path)?;
+        let mut raw = Vec::new();
+        while let Some((regular, name, _)) = r.next_header()? {
+            if wanted(regular, &name) {
+                raw.push((r.next - 1, name));
+            }
+            r.skip();
+        }
+        Ok(raw)
+    }
+
+    fn list_stream(
+        path: &Path,
+        keep: bool,
+        preload: &Preload,
+        mut on_first: Option<&mut dyn FnMut(&str, &[u8])>,
+    ) -> io::Result<Vec<(usize, String)>> {
+        let mut r = Reader::open(path)?;
+        let mut raw: Vec<(usize, String)> = Vec::new();
+        let mut first: Option<Vec<u8>> = None;
+        let mut data_map = HashMap::new();
+        while let Some((regular, name, size)) = r.next_header()? {
+            let idx = r.next - 1;
+            if !wanted(regular, &name) {
+                r.skip();
+                continue;
+            }
+            let probing = on_first.is_some() && raw.len() < SORTED_PROBE;
+            if keep || probing {
+                let data = r.read_data(size)?;
+                if raw.is_empty() && on_first.is_some() {
+                    first = Some(data.clone());
+                }
+                if keep {
+                    data_map.insert(idx, data);
+                }
+            } else {
+                r.skip();
+            }
+            raw.push((idx, name));
+            if on_first.is_some() && raw.len() == SORTED_PROBE {
+                Self::report_if_sorted(&raw, &mut first, &mut on_first);
+            }
+        }
+        // Fewer images than the probe size: the listing is complete anyway.
+        preload.st.lock().unwrap().data = data_map;
+        Ok(raw)
+    }
+
+    fn report_if_sorted(
+        raw: &[(usize, String)],
+        first: &mut Option<Vec<u8>>,
+        on_first: &mut Option<&mut dyn FnMut(&str, &[u8])>,
+    ) {
+        let sorted = raw.windows(2).all(|w| crate::natsort::natural_cmp(&w[0].1, &w[1].1).is_le());
+        if let (true, Some(cb), Some(data)) = (sorted, on_first.take(), first.take()) {
+            cb(&raw[0].1, &data);
+        }
+        *on_first = None;
+    }
+
+    fn spawn_preloader(path: &Path, preload: &Arc<Preload>) {
+        let path = path.to_path_buf();
+        let p = preload.clone();
+        p.st.lock().unwrap().active = true;
+        let run = move || -> io::Result<()> {
+            let mut r = Reader::open(&path)?;
+            while let Some((regular, name, size)) = r.next_header()? {
+                let idx = r.next - 1;
+                let data = if wanted(regular, &name) { Some(r.read_data(size)?) } else { r.skip(); None };
+                let mut st = p.st.lock().unwrap();
+                if st.stop {
+                    break;
+                }
+                if let Some(d) = data {
+                    st.data.insert(idx, d);
+                }
+                st.pos = idx + 1;
+                drop(st);
+                p.cv.notify_all();
+            }
+            Ok(())
+        };
+        let p2 = preload.clone();
+        let _ = std::thread::Builder::new().name("archive-preload".into()).spawn(move || {
+            let _ = run();
+            p2.st.lock().unwrap().active = false;
+            p2.cv.notify_all();
+        });
+    }
+
     fn read_archive_index(&self, target: usize) -> io::Result<Vec<u8>> {
-        if let Some(buf) = self.preloaded.get(&target) {
-            return Ok(buf.clone());
+        {
+            // Preloaded, or about to be: the preloader is decompressing towards
+            // it anyway, so wait rather than start a second decompressor.
+            let mut p = self.preload.st.lock().unwrap();
+            loop {
+                if let Some(buf) = p.data.get(&target) {
+                    return Ok(buf.clone());
+                }
+                if !(p.active && p.pos <= target) {
+                    break;
+                }
+                p = self.preload.cv.wait(p).unwrap();
+            }
         }
         let mut st = self.state.lock().unwrap();
         if let Some(buf) = st.stash.remove(&target) {
@@ -244,23 +382,65 @@ impl Source for ArchiveSource {
 mod tests {
     use super::*;
 
+    fn fixture(tag: &str, files: &[(&str, &str)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vaimage-test-{}-{tag}", std::process::id()));
+        for (n, body) in files {
+            let p = dir.join("src").join(n);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        }
+        dir
+    }
+
+    /// tar with members in exactly the given order.
+    fn tar(dir: &Path, out: &str, members: &[&str]) -> PathBuf {
+        let path = dir.join(out);
+        let ok = std::process::Command::new("bsdtar")
+            .arg("-acf")
+            .arg(&path)
+            .arg("-C")
+            .arg(dir.join("src"))
+            .args(members)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        path
+    }
+
     #[test]
     fn reads_tar_out_of_order() {
-        let dir = std::env::temp_dir().join(format!("vaimage-test-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("src/sub")).unwrap();
-        for (n, body) in [("p10.png", "ten"), ("p2.png", "two"), ("sub/p1.jpg", "one"), ("notes.txt", "x")] {
-            std::fs::write(dir.join("src").join(n), body).unwrap();
-        }
-        let tar = dir.join("t.tar");
-        let ok = std::process::Command::new("tar").arg("-cf").arg(&tar).arg("-C").arg(dir.join("src")).arg(".").status().unwrap();
-        assert!(ok.success());
-        let s = ArchiveSource::open(&tar).unwrap();
+        let files = [("p10.png", "ten"), ("p2.png", "two"), ("sub/p1.jpg", "one"), ("notes.txt", "x")];
+        let dir = fixture("plain", &files);
+        let t = tar(&dir, "t.tar", &["p10.png", "notes.txt", "sub/p1.jpg", "p2.png"]);
+        let s = ArchiveSource::open(&t, None).unwrap();
         let names: Vec<String> = (0..s.len()).map(|i| s.name(i)).collect();
-        assert_eq!(names, vec!["./p2.png", "./p10.png", "./sub/p1.jpg"]);
+        assert_eq!(names, vec!["p2.png", "p10.png", "sub/p1.jpg"]);
         assert_eq!(s.read(2).unwrap(), b"one");
         assert_eq!(s.read(0).unwrap(), b"two");
         assert_eq!(s.read(1).unwrap(), b"ten");
         assert_eq!(s.read(0).unwrap(), b"two");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn compressed_stream_reports_first_image_only_when_sorted() {
+        let files: Vec<(String, String)> = (1..=6).map(|i| (format!("p{i}.png"), format!("page {i}"))).collect();
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let dir = fixture("stream", &refs);
+        let in_order = tar(&dir, "sorted.tar.gz", &["p1.png", "p2.png", "p3.png", "p4.png", "p5.png", "p6.png"]);
+        let shuffled = tar(&dir, "shuffled.tar.gz", &["p4.png", "p1.png", "p2.png", "p3.png", "p5.png", "p6.png"]);
+
+        let mut first = None;
+        let s = ArchiveSource::open(&in_order, Some(&mut |n: &str, d: &[u8]| first = Some((n.to_owned(), d.to_vec()))))
+            .unwrap();
+        assert_eq!(first, Some(("p1.png".to_owned(), b"page 1".to_vec())));
+        assert_eq!(s.read(5).unwrap(), b"page 6");
+
+        let mut called = false;
+        let s = ArchiveSource::open(&shuffled, Some(&mut |_: &str, _: &[u8]| called = true)).unwrap();
+        assert!(!called, "an unsorted archive must not show a provisional page");
+        assert_eq!(s.name(0), "p1.png");
+        assert_eq!(s.read(0).unwrap(), b"page 1");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

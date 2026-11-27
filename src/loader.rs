@@ -129,6 +129,10 @@ impl Loader {
         st.cache.clear();
     }
 
+    pub fn target(&self) -> (u32, u32) {
+        self.shared.state.lock().unwrap().target
+    }
+
     /// Change the preview size. Cached previews too small for the new target
     /// are dropped (callers should re-`request` afterwards).
     pub fn set_target(&self, target: (u32, u32)) {

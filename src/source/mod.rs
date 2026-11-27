@@ -38,6 +38,16 @@ pub fn is_archive_path(p: &Path) -> bool {
 
 /// Open a directory or an archive as a source.
 pub fn open_container(path: &Path, sort: SortKey) -> io::Result<Arc<dyn Source>> {
+    open_container_with(path, sort, None)
+}
+
+/// Like `open_container`; for archives that must be listed sequentially,
+/// `on_first` gets the first image's name and bytes as soon as they are read.
+pub fn open_container_with(
+    path: &Path,
+    sort: SortKey,
+    on_first: Option<&mut dyn FnMut(&str, &[u8])>,
+) -> io::Result<Arc<dyn Source>> {
     if path.is_dir() {
         return Ok(Arc::new(FsSource::list(path, sort)?));
     }
@@ -49,7 +59,7 @@ pub fn open_container(path: &Path, sort: SortKey) -> io::Result<Arc<dyn Source>>
             Err(_) => {}
         }
     }
-    Ok(Arc::new(archive::ArchiveSource::open(path)?))
+    Ok(Arc::new(archive::ArchiveSource::open(path, on_first)?))
 }
 
 /// Next/previous sibling container (sub-directory or archive) of `path` in

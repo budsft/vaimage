@@ -18,7 +18,7 @@ vaimage is read-only: it never modifies, moves or deletes your files. It writes 
 - **Lazy UI.** Startup loads only `QtQuick`. Kirigami/QQC2 (pane icons, menu) are loaded by URL after the first frame or when first used, so their imports aren't resolved at startup.
 - **No idle redraws.** Nothing animates unless something is changing on screen.
 - **Lean EGL on NVIDIA-only systems.** If every GPU uses the NVIDIA driver and you haven't configured libglvnd yourself, vaimage tells glvnd to load only NVIDIA's EGL vendor. That skips Mesa/LLVM, about 80 MB and 20–35 ms. Set `VAIMAGE_KEEP_EGL_VENDORS=1` to turn this off.
-- **Archives.** Zip is random access. Other formats go through libarchive with a forward cursor. Small solid archives (7z, tar.xz) are decompressed once.
+- **Archives.** Zip is random access. 7z, rar and plain tar are listed without decompressing, so the first page opens right away while a background thread decompresses the rest in order (archives up to 256 MB). Compressed tar streams (tar.xz/gz/zst) have to be decompressed to be listed. If their first entries are in page order, page 1 is shown during that pass instead of after it.
 
 Formats: JPEG via libjpeg-turbo. PNG/GIF/WebP/BMP/TIFF/ICO/QOI/TGA/PNM/HDR via the `image` crate.
 Images larger than one GPU texture (over 16384 px) are shown at full detail through a tiled pyramid, up to 256 MP per

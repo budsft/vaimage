@@ -121,6 +121,11 @@ struct Inner {
     /// Animation playing for (source id, index); dropping it stops playback.
     anim: Option<(u64, usize, anim::Player)>,
     anim_token: u64,
+    /// Container opens: each gets a token; the first image of a sequentially
+    /// listed archive is shown provisionally while the listing runs.
+    open_token: u64,
+    installed_token: u64,
+    provisional: Option<(u64, String, Arc<Frame>)>,
     /// A viewport change is queued (width and height are applied together).
     target_pending: bool,
     nav_t0: Instant,
@@ -249,6 +254,9 @@ impl cxx_qt::Initialize for qobject::Viewer {
             preloaded: None,
             anim: None,
             anim_token: 0,
+            open_token: 0,
+            installed_token: 0,
+            provisional: None,
             nav_t0: Instant::now(),
             target_pending: false,
             bench_left: 0,
@@ -348,14 +356,77 @@ impl qobject::Viewer {
         });
     }
 
+    /// New container open: invalidates provisional frames of earlier ones.
+    fn next_open_token(self: Pin<&mut Self>) -> u64 {
+        let inner = self.inner_mut();
+        inner.open_token += 1;
+        inner.provisional = None;
+        inner.open_token
+    }
+
+    /// Callback for `open_container_with`: decode the first image of an
+    /// archive on its own thread while the listing goes on.
+    fn first_image_hook(&self, token: u64) -> impl FnMut(&str, &[u8]) + Send + 'static {
+        let thread = self.qt_thread();
+        let target = self.inner().loader.target();
+        move |name: &str, data: &[u8]| {
+            let (name, data, thread) = (name.to_owned(), data.to_vec(), thread.clone());
+            std::thread::spawn(move || {
+                let t0 = Instant::now();
+                if let Ok(f) = crate::decode::decode(&data, &name, Some(target)) {
+                    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    let _ = thread.queue(move |v| v.on_provisional(token, name, Arc::new(f), ms));
+                }
+            });
+        }
+    }
+
+    fn on_provisional(mut self: Pin<&mut Self>, token: u64, name: String, f: Arc<Frame>, ms: f64) {
+        if token == self.inner().installed_token {
+            // The listing won the race: file the frame under its real index.
+            let (sid, j) = {
+                let inner = self.inner();
+                let Some(src) = &inner.source else { return };
+                let Some(j) = (0..src.len()).find(|&j| src.name(j) == name) else { return };
+                (inner.source_id, j)
+            };
+            self.inner().loader.insert(Key { source: sid, index: j, full: f.is_full_res() }, f.clone());
+            if j == self.inner().current && self.inner().shown.as_ref().is_none_or(|s| s.0 != sid || s.1 != j) {
+                self.as_mut().set_decode_ms(ms);
+                self.display(sid, j, f, true);
+            }
+            return;
+        }
+        if token != self.inner().open_token {
+            return;
+        }
+        self.as_mut().inner_mut().provisional = Some((token, name.clone(), f.clone()));
+        self.as_mut().set_file_name(qs(&name));
+        self.as_mut().set_file_path(QString::default());
+        self.as_mut().set_index(0);
+        self.as_mut().set_count(0);
+        self.as_mut().set_decode_ms(ms);
+        // Not part of any installed source yet.
+        self.display(u64::MAX, 0, f, true);
+    }
+
     /// `from_end`: start at the last entry (when stepping backwards into it).
-    fn open_container_async(&self, path: PathBuf, from_end: bool) {
+    fn open_container_async(mut self: Pin<&mut Self>, path: PathBuf, from_end: bool) {
+        let token = self.as_mut().next_open_token();
+        let mut hook = (!from_end).then(|| self.first_image_hook(token));
         let thread = self.qt_thread();
         let sort = SortKey::from_index(self.sort_mode);
-        std::thread::spawn(move || match source::open_container(&path, sort) {
+        std::thread::spawn(move || match source::open_container_with(
+            &path,
+            sort,
+            hook.as_mut().map(|h| h as &mut dyn FnMut(&str, &[u8])),
+        ) {
             Ok(src) => {
                 let idx = if from_end { src.len() as i64 - 1 } else { 0 };
-                let _ = thread.queue(move |v| v.install_source(src, idx));
+                let _ = thread.queue(move |mut v| {
+                    v.as_mut().inner_mut().installed_token = token;
+                    v.install_source(src, idx)
+                });
             }
             Err(e) => {
                 let msg = format!("{}: {e}", path.display());
@@ -394,6 +465,18 @@ impl qobject::Viewer {
                 }
             }
             inner.startup_frame = None;
+            // A provisionally shown first image of this archive: file it under
+            // its index, and keep it on screen if that is where we start.
+            if let Some((tok, name, f)) = inner.provisional.take() {
+                if tok == inner.installed_token {
+                    if let Some(j) = (0..len).find(|&j| src.name(j) == name) {
+                        inner.loader.insert(Key { source: sid, index: j, full: f.is_full_res() }, f.clone());
+                        if j == idx {
+                            inner.shown = Some((sid, j, f));
+                        }
+                    }
+                }
+            }
             inner.source = Some(src);
             inner.current = idx;
             inner.want_full = false;
@@ -728,6 +811,8 @@ impl qobject::Viewer {
         }
         self.as_mut().inner_mut().switching = true;
         self.as_mut().set_loading(true);
+        let token = self.as_mut().next_open_token();
+        let mut hook = forward.then(|| self.first_image_hook(token));
         let thread = self.qt_thread();
         let sort = SortKey::from_index(self.sort_mode);
         std::thread::spawn(move || {
@@ -735,10 +820,14 @@ impl qobject::Viewer {
             // Skip siblings that contain no images.
             for _ in 0..64 {
                 let Some(next) = source::sibling_container(&cur, forward) else { break };
-                if let Ok(src) = source::open_container(&next, sort) {
+                let first = hook.as_mut().map(|h| h as &mut dyn FnMut(&str, &[u8]));
+                if let Ok(src) = source::open_container_with(&next, sort, first) {
                     if src.len() > 0 {
                         let idx = if forward { 0 } else { src.len() as i64 - 1 };
-                        let _ = thread.queue(move |v| v.install_source(src, idx));
+                        let _ = thread.queue(move |mut v| {
+                            v.as_mut().inner_mut().installed_token = token;
+                            v.install_source(src, idx)
+                        });
                         return;
                     }
                 }
