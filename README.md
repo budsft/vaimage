@@ -30,6 +30,7 @@ Qt's `QImageReader`, which picks up kimageformats: JXL, AVIF/HEIF (if plugins ar
 
 Measured against feh 3.13.1 and Gwenview 26.08.3 on Arch/Plasma Wayland (Ryzen 5 5600X, GTX 1060 3GB, NVIDIA 580). Each app
 ran fullscreen on the same 1920×1080 output with fresh settings and the files already in the page cache. Times are medians.
+Reproduce with [`tools/bench/compare.py`](tools/bench/README.md).
 
 | | vaimage | Gwenview | feh |
 |---|---|---|---|
@@ -91,6 +92,7 @@ Settings are stored in `~/.config/vaimage/config.toml`.
 - `vaimage --bench N [--bench-interval MS] <path>`: prints time to first frame and the latency of N navigations, optionally paced MS apart. Lines carry a wall-clock stamp (`@unix-time`) for lining up with external traces.
 - `vaimage --screenshot out.png fit3,r,menu <path>`: applies the listed ops, saves the window and exits.
 - `cargo run --release --manifest-path tools/gen-testdata/Cargo.toml -- /tmp/vaimage-data`: generates a synthetic benchmark set.
+- `tools/bench/compare.py all --data /tmp/vaimage-data`: compares startup, navigation, RAM and VRAM against feh and Gwenview. See [tools/bench/README.md](tools/bench/README.md).
 - Qt logs go to the journal unless `QT_FORCE_STDERR_LOGGING=1` is set.
 
 ## Layout
