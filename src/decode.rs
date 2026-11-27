@@ -8,8 +8,13 @@ use std::io::Cursor;
 use crate::bridge::ffi;
 use crate::frame::{Frame, Pixels};
 
-/// Hard cap for a single texture side; larger images are downscaled.
+/// Largest texture side we upload. Bigger images are shown through a
+/// pyramid of tiles (see `pyramid`).
 pub const MAX_TEXTURE_SIDE: u32 = 16384;
+
+/// Largest full-resolution decode (256 MP, 1 GiB of RGBA); bigger images are
+/// decoded at a reduced size.
+pub const MAX_PIXELS: u64 = 256 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -85,9 +90,13 @@ pub fn decode(data: &[u8], name: &str, target: Option<(u32, u32)>) -> Result<Fra
         Kind::Qt => decode_qt(data, name, target),
     };
     match res {
-        Ok(mut f) => {
+        Ok(f) => {
+            let mut f = cap_pixels(f);
             if let Kind::Crate(fmt) = kind {
                 f.animated = crate::anim::is_animated(data, fmt);
+            }
+            if f.width.max(f.height) > MAX_TEXTURE_SIDE {
+                f.levels = crate::pyramid::build(&f);
             }
             Ok(f)
         }
@@ -95,6 +104,13 @@ pub fn decode(data: &[u8], name: &str, target: Option<(u32, u32)>) -> Result<Fra
         Err(e) if kind != Kind::Qt => decode_qt(data, name, target).map_err(|e2| format!("{e}; {e2}")),
         Err(e) => Err(e),
     }
+}
+
+fn cap_pixels(mut f: Frame) -> Frame {
+    while f.width as u64 * f.height as u64 > MAX_PIXELS {
+        f = crate::pyramid::half(&f);
+    }
+    f
 }
 
 fn exif_orientation(data: &[u8]) -> u8 {
@@ -120,7 +136,11 @@ fn decode_jpeg(data: &[u8], target: Option<(u32, u32)>) -> Result<Frame, String>
 
     // Choose the smallest DCT scaling factor that still covers the viewport.
     let mut factor = turbojpeg::ScalingFactor::ONE;
-    let limit = |sw: usize, sh: usize| sw as u32 <= MAX_TEXTURE_SIDE && sh as u32 <= MAX_TEXTURE_SIDE;
+    // Previews must fit one texture; full decodes only the pixel budget.
+    let limit = |sw: usize, sh: usize| match target {
+        Some(_) => sw as u32 <= MAX_TEXTURE_SIDE && sh as u32 <= MAX_TEXTURE_SIDE,
+        None => (sw as u64) * (sh as u64) <= MAX_PIXELS,
+    };
     let mut factors = Decompressor::supported_scaling_factors();
     factors.retain(|f| f.num() <= f.denom());
     factors.sort_by(|a, b| (a.num() * b.denom()).cmp(&(b.num() * a.denom())));
@@ -135,7 +155,7 @@ fn decode_jpeg(data: &[u8], target: Option<(u32, u32)>) -> Result<Frame, String>
             }
         }
     }
-    // Never exceed the texture limit.
+    // Never exceed the size limit.
     if !limit(factor.scale(w as usize), factor.scale(h as usize)) {
         if let Some(f) = factors.iter().rev().find(|f| limit(f.scale(w as usize), f.scale(h as usize))) {
             factor = *f;
@@ -158,18 +178,25 @@ fn decode_jpeg(data: &[u8], target: Option<(u32, u32)>) -> Result<Frame, String>
         src_width: w,
         src_height: h,
         animated: false,
+        levels: Vec::new(),
     })
 }
 
 fn decode_crate(data: &[u8], fmt: image::ImageFormat) -> Result<Frame, String> {
     use image::ImageDecoder;
-    let reader = image::ImageReader::with_format(Cursor::new(data), fmt);
+    let mut reader = image::ImageReader::with_format(Cursor::new(data), fmt);
+    // The default 512 MiB allocation limit is below our MAX_PIXELS budget.
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(3 << 30);
+    reader.limits(limits);
     let mut dec = reader.into_decoder().map_err(|e| e.to_string())?;
     let orientation = dec.orientation().map(|o| o.to_exif()).unwrap_or(1);
     let mut img = image::DynamicImage::from_decoder(dec).map_err(|e| e.to_string())?;
     let (src_w, src_h) = (img.width(), img.height());
-    if src_w > MAX_TEXTURE_SIDE || src_h > MAX_TEXTURE_SIDE {
-        img = img.thumbnail(MAX_TEXTURE_SIDE, MAX_TEXTURE_SIDE);
+    let px = src_w as u64 * src_h as u64;
+    if px > MAX_PIXELS {
+        let s = (MAX_PIXELS as f64 / px as f64).sqrt();
+        img = img.thumbnail((src_w as f64 * s) as u32, (src_h as f64 * s) as u32);
     }
     let has_alpha = img.color().has_alpha();
     let mut rgba = img.into_rgba8();
@@ -187,6 +214,7 @@ fn decode_crate(data: &[u8], fmt: image::ImageFormat) -> Result<Frame, String> {
         src_width: src_w,
         src_height: src_h,
         animated: false,
+        levels: Vec::new(),
     })
 }
 
@@ -204,7 +232,9 @@ pub(crate) fn premultiply(px: &mut [u8]) {
 fn decode_qt(data: &[u8], name: &str, target: Option<(u32, u32)>) -> Result<Frame, String> {
     let (tw, th) = target.map_or((0, 0), |(w, h)| (w as i32, h as i32));
     let ext = ext_of(name);
-    let q = ffi::qt_decode(data, &ext, tw, th, MAX_TEXTURE_SIDE as i32);
+    // Previews fit one texture; full decodes are bounded by cap_pixels later.
+    let max_side = if target.is_some() { MAX_TEXTURE_SIDE as i32 } else { 1 << 16 };
+    let q = ffi::qt_decode(data, &ext, tw, th, max_side);
     let Some(r) = q.as_ref() else {
         return Err("qt decoder unavailable".into());
     };
@@ -222,6 +252,7 @@ fn decode_qt(data: &[u8], name: &str, target: Option<(u32, u32)>) -> Result<Fram
         src_width,
         src_height,
         animated: false,
+        levels: Vec::new(),
         pixels: Pixels::Qt(q),
     })
 }

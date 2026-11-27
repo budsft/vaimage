@@ -19,6 +19,9 @@ class ImageCanvas : public QQuickItem
     Q_PROPERTY(bool hasImage READ hasImage NOTIFY frameIdChanged)
     /// Frame likely to be shown next; its texture is uploaded ahead of time.
     Q_PROPERTY(qint64 preloadFrameId READ preloadFrameId WRITE setPreloadFrameId NOTIFY preloadFrameIdChanged)
+    /// Full-size frame of an image larger than one texture (with pyramid
+    /// levels); zoomed-in views draw tiles from it over the main frame.
+    Q_PROPERTY(qint64 tileFrameId READ tileFrameId WRITE setTileFrameId NOTIFY tileFrameIdChanged)
     Q_PROPERTY(int fitMode READ fitMode WRITE setFitMode NOTIFY fitModeChanged)
     Q_PROPERTY(bool keepView READ keepView WRITE setKeepView NOTIFY keepViewChanged)
     Q_PROPERTY(bool freeZoom READ freeZoom NOTIFY viewChanged)
@@ -46,6 +49,8 @@ public:
     bool hasImage() const;
     qint64 preloadFrameId() const { return m_preloadId; }
     void setPreloadFrameId(qint64 id);
+    qint64 tileFrameId() const { return m_tileId; }
+    void setTileFrameId(qint64 id);
     int fitMode() const { return m_fitMode; }
     void setFitMode(int mode);
     bool keepView() const { return m_keepView; }
@@ -82,6 +87,7 @@ public:
 Q_SIGNALS:
     void frameIdChanged();
     void preloadFrameIdChanged();
+    void tileFrameIdChanged();
     void fitModeChanged();
     void keepViewChanged();
     void viewChanged();
@@ -107,6 +113,7 @@ private:
     void applyFit();
     void clampPan();
     void viewUpdated();
+    void updateTiles(QSGNode *node, bool has);
 
     FrameHandle *m_frame = nullptr;
     qint64 m_frameId = 0;
@@ -114,6 +121,9 @@ private:
     qint64 m_preloadId = 0;
     bool m_textureDirty = false;
     bool m_preloadDirty = false;
+    FrameHandle *m_tiles = nullptr;
+    qint64 m_tileId = 0;
+    bool m_tilesDirty = false;
     bool m_resetPending = true;
     bool m_fullRequested = false;
     int m_texW = 0, m_texH = 0;

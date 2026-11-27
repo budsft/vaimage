@@ -21,6 +21,8 @@ vaimage is read-only: it never modifies, moves or deletes your files. It writes 
 - **Archives.** Zip is random access. Other formats go through libarchive with a forward cursor. Small solid archives (7z, tar.xz) are decompressed once.
 
 Formats: JPEG via libjpeg-turbo. PNG/GIF/WebP/BMP/TIFF/ICO/QOI/TGA/PNM/HDR via the `image` crate.
+Images larger than one GPU texture (over 16384 px) are shown at full detail through a tiled pyramid, up to 256 MP per
+decode. Bigger images are decoded at a reduced size.
 Animated GIF, APNG and WebP play. Frames are streamed by a player thread and kept in memory for looping, up to 128 MB. Anything else goes through
 Qt's `QImageReader`, which picks up kimageformats: JXL, AVIF/HEIF (if plugins are installed), RAW, PSD, KRA, EXR, SVG, …
 

@@ -15,6 +15,8 @@ pub mod qobject {
         #[qproperty(i64, frame_id)]
         /// The image likely to be shown next, once decoded (texture pre-upload).
         #[qproperty(i64, preload_frame_id)]
+        /// Full-size frame with a tile pyramid (images larger than one texture), or 0.
+        #[qproperty(i64, tile_frame_id)]
         #[qproperty(i32, index)]
         #[qproperty(i32, count)]
         #[qproperty(QString, file_name)]
@@ -129,6 +131,7 @@ struct Inner {
 pub struct ViewerRust {
     frame_id: i64,
     preload_frame_id: i64,
+    tile_frame_id: i64,
     index: i32,
     count: i32,
     file_name: QString,
@@ -161,6 +164,7 @@ impl Default for ViewerRust {
         Self {
             frame_id: 0,
             preload_frame_id: 0,
+            tile_frame_id: 0,
             index: 0,
             count: 0,
             file_name: QString::default(),
@@ -401,6 +405,7 @@ impl qobject::Viewer {
         self.as_mut().set_count(len as i32);
         if len == 0 {
             self.as_mut().set_frame_id(0);
+            self.as_mut().set_tile_frame_id(0);
             self.as_mut().set_index(0);
             self.as_mut().set_loading(false);
             self.as_mut().set_file_name(QString::default());
@@ -477,6 +482,7 @@ impl qobject::Viewer {
             Err(_) if showing_this => {}
             Err(e) => {
                 self.as_mut().set_frame_id(0);
+                self.as_mut().set_tile_frame_id(0);
                 self.as_mut().set_loading(false);
                 self.as_mut().set_error_text(qs(&format!("Cannot open {name}\n{e}")));
                 self.as_mut().inner_mut().shown = None;
@@ -489,7 +495,10 @@ impl qobject::Viewer {
         let new_image = force_new || !matches!(&self.inner().shown, Some((s, i, _)) if *s == sid && *i == idx);
         let (w, h) = if (5..=8).contains(&f.orientation) { (f.src_height, f.src_width) } else { (f.src_width, f.src_height) };
         self.as_mut().inner_mut().shown = Some((sid, idx, f.clone()));
-        let id = frame::publish(f);
+        let tiles = if f.levels.is_empty() { 0 } else { frame::publish(f.clone()) };
+        let id = frame::publish(f.display_frame());
+        // Tiles first: the canvas sizes its view from the main frame.
+        self.as_mut().set_tile_frame_id(tiles);
         self.as_mut().set_image_width(w as i32);
         self.as_mut().set_image_height(h as i32);
         self.as_mut().set_error_text(QString::default());
@@ -598,7 +607,7 @@ impl qobject::Viewer {
         if same {
             return;
         }
-        let id = want.as_ref().map_or(0, |f| frame::publish(f.clone()));
+        let id = want.as_ref().map_or(0, |f| frame::publish(f.display_frame()));
         self.as_mut().inner_mut().preloaded = want;
         self.set_preload_frame_id(id);
     }

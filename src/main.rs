@@ -7,6 +7,7 @@ mod decode;
 mod frame;
 mod loader;
 mod natsort;
+mod pyramid;
 mod source;
 mod startup;
 

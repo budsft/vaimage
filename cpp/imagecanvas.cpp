@@ -26,6 +26,9 @@ struct CanvasMaterial : QSGMaterial
     float row0[4] = {0, 0, 0, 0};
     float row1[4] = {0, 0, 0, 0};
     float flags[4] = {0, 0, 0, 0};
+    // Whole image by default; tile nodes narrow these to their part.
+    float tileRect[4] = {-1e9f, -1e9f, 1e9f, 1e9f};
+    float tileMap[4] = {0, 0, 1, 1};
 
     CanvasMaterial() { setFlag(Blending, true); }
     QSGMaterialType *type() const override
@@ -52,7 +55,7 @@ struct CanvasShader : QSGMaterialShader
     {
         auto *m = static_cast<CanvasMaterial *>(newMaterial);
         QByteArray *buf = state.uniformData();
-        Q_ASSERT(buf->size() >= 144);
+        Q_ASSERT(buf->size() >= 176);
         char *d = buf->data();
         if (state.isMatrixDirty()) {
             const QMatrix4x4 mtx = state.combinedMatrix();
@@ -68,6 +71,8 @@ struct CanvasShader : QSGMaterialShader
         std::memcpy(d + 96, m->row0, 16);
         std::memcpy(d + 112, m->row1, 16);
         std::memcpy(d + 128, m->flags, 16);
+        std::memcpy(d + 144, m->tileRect, 16);
+        std::memcpy(d + 160, m->tileMap, 16);
         return true;
     }
 
@@ -110,6 +115,26 @@ struct PreloadNode : QSGGeometryNode
     }
 };
 
+/// One tile of a pyramid level: a full-item quad whose shader discards
+/// everything outside the tile's part of the image.
+struct TileNode : QSGGeometryNode
+{
+    QSGGeometry geom{QSGGeometry::defaultAttributes_Point2D(), 4};
+    CanvasMaterial mat;
+
+    explicit TileNode(QSGTexture *dummy)
+    {
+        geom.setDrawingMode(QSGGeometry::DrawTriangleStrip);
+        setGeometry(&geom);
+        setMaterial(&mat);
+        mat.dummy = dummy;
+    }
+};
+
+constexpr int kTile = 1024;            // tile size in level pixels
+constexpr int kMaxUploadsPerFrame = 6; // spread tile uploads over frames
+constexpr int kSpareTiles = 16;        // off-screen tiles kept for panning back
+
 struct CanvasNode : QSGGeometryNode
 {
     QSGGeometry geom{QSGGeometry::defaultAttributes_Point2D(), 4};
@@ -120,6 +145,40 @@ struct CanvasNode : QSGGeometryNode
     quint64 preKey = 0;
     QSGTexture *dummy = nullptr;
     PreloadNode *preNode = nullptr;
+
+    struct TileTex
+    {
+        QSGTexture *tex;
+        quint64 stamp;
+    };
+    QHash<quint64, TileTex> tiles; // (level, tx, ty) -> texture
+    quint64 tilesFrame = 0;        // FrameHandle key the tiles belong to
+    quint64 frameNo = 0;
+    std::vector<TileNode *> tileNodes;
+
+    void setTileNodeCount(size_t n)
+    {
+        while (tileNodes.size() > n) {
+            TileNode *t = tileNodes.back();
+            tileNodes.pop_back();
+            removeChildNode(t);
+            delete t;
+        }
+        while (tileNodes.size() < n) {
+            auto *t = new TileNode(dummy);
+            t->setFlag(QSGNode::OwnedByParent, true);
+            appendChildNode(t);
+            tileNodes.push_back(t);
+        }
+    }
+    void clearTiles()
+    {
+        setTileNodeCount(0);
+        for (auto &t : tiles)
+            delete t.tex;
+        tiles.clear();
+        tilesFrame = 0;
+    }
 
     explicit CanvasNode(QQuickWindow *w)
     {
@@ -133,7 +192,10 @@ struct CanvasNode : QSGGeometryNode
     }
     ~CanvasNode() override
     {
-        // Child nodes are deleted by QSGNode (OwnedByParent) before textures go.
+        // Child nodes are deleted by QSGNode (OwnedByParent); they only point
+        // at these textures.
+        for (auto &t : tiles)
+            delete t.tex;
         delete tex;
         delete pre;
         delete dummy;
@@ -184,12 +246,14 @@ void dropFrame(void *p)
 
 /// Texture for a frame, wrapping the Rust buffer without copying; the QImage
 /// keeps its own reference to the frame until the upload has consumed it.
-QSGTexture *makeTexture(QQuickWindow *w, const FrameHandle &f)
+QSGTexture *makeTexture(QQuickWindow *w, const FrameHandle &f, QRect part = {})
 {
+    if (part.isNull())
+        part = QRect(0, 0, int(f.width()), int(f.height()));
     auto px = f.pixels();
     auto *ref = f.clone_handle().into_raw();
-    QImage img(px.data(), int(f.width()), int(f.height()), qsizetype(f.stride()),
-               QImage::Format_RGBA8888_Premultiplied, dropFrame, ref);
+    QImage img(px.data() + qsizetype(part.y()) * qsizetype(f.stride()) + qsizetype(part.x()) * 4, part.width(),
+               part.height(), qsizetype(f.stride()), QImage::Format_RGBA8888_Premultiplied, dropFrame, ref);
     QSGTexture *t = w->createTextureFromImage(img, QQuickWindow::TextureHasMipmaps);
     // Mipmaps are only generated if requested before the (possibly early) upload.
     t->setFiltering(QSGTexture::Linear);
@@ -236,6 +300,24 @@ ImageCanvas::~ImageCanvas()
 {
     releaseFrame();
     dropFrame(m_preload);
+    dropFrame(m_tiles);
+}
+
+void ImageCanvas::setTileFrameId(qint64 id)
+{
+    if (id == m_tileId)
+        return;
+    m_tileId = id;
+    dropFrame(m_tiles);
+    m_tiles = nullptr;
+    if (id > 0) {
+        rust::Box<FrameHandle> h = frame_acquire(id);
+        if (h->valid())
+            m_tiles = h.into_raw();
+    }
+    m_tilesDirty = true;
+    update();
+    Q_EMIT tileFrameIdChanged();
 }
 
 void ImageCanvas::setPreloadFrameId(qint64 id)
@@ -569,6 +651,7 @@ void ImageCanvas::releaseResources()
     // Node (and its textures) is destroyed by the scene graph.
     m_textureDirty = true;
     m_preloadDirty = true;
+    m_tilesDirty = true;
 }
 
 QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
@@ -578,6 +661,7 @@ QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         node = new CanvasNode(window());
         m_textureDirty = true;
         m_preloadDirty = true;
+        m_tilesDirty = true;
     }
 
     if (m_textureDirty) {
@@ -631,9 +715,131 @@ QSGNode *ImageCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
 
         const qreal devZoom = m_zoom * dpr() * (qreal(m_srcW) / std::max(1, m_texW));
         const bool nearest = m_pixelated && devZoom >= 3.0;
+        // Only the magnification filter changes: toggling mipmap filtering
+        // after upload would need the (already released) image again.
         node->tex->setFiltering(nearest ? QSGTexture::Nearest : QSGTexture::Linear);
-        node->tex->setMipmapFiltering(nearest ? QSGTexture::None : QSGTexture::Linear);
     }
     node->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+    updateTiles(node, has);
     return node;
+}
+
+// Large images: draw the visible tiles of the pyramid level whose texels are
+// closest to (but not smaller than half) a device pixel.
+void ImageCanvas::updateTiles(QSGNode *n, bool has)
+{
+    auto *node = static_cast<CanvasNode *>(n);
+    if (m_tilesDirty) {
+        m_tilesDirty = false;
+        const quint64 k = m_tiles && m_tiles->valid() ? m_tiles->key() : 0;
+        if (k != node->tilesFrame) {
+            node->clearTiles();
+            node->tilesFrame = k;
+        }
+    }
+    ++node->frameNo;
+    struct Vis
+    {
+        QSGTexture *tex;
+        float rect[4];
+        float map[4];
+    };
+    std::vector<Vis> vis;
+    bool more = false;
+    bool nearest = false;
+
+    if (has && m_tiles && m_tiles->valid() && m_tiles->level_count() > 1) {
+        const int nLevels = int(m_tiles->level_count());
+        const qreal lw0 = qreal(m_tiles->width());
+        // Device pixels per level-0 texel.
+        const qreal zz = m_zoom * dpr() * qreal(m_srcW) / std::max<qreal>(1, lw0);
+        const int L = zz >= 1.0 ? 0 : int(std::floor(std::log2(1.0 / zz)));
+        if (L < nLevels - 1) { // the last level is the main texture already
+            rust::Box<FrameHandle> lv = m_tiles->level(uint32_t(L));
+            const int lw = int(lv->width()), lh = int(lv->height());
+            const CanvasMaterial &m = node->mat;
+            // Visible part of the image in uv, from the item's corners.
+            const QRectF r = boundingRect();
+            qreal u0 = 1e9, v0 = 1e9, u1 = -1e9, v1 = -1e9;
+            for (QPointF p : {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()}) {
+                const qreal u = m.row0[0] * p.x() + m.row0[1] * p.y() + m.row0[2];
+                const qreal v = m.row1[0] * p.x() + m.row1[1] * p.y() + m.row1[2];
+                u0 = std::min(u0, u), u1 = std::max(u1, u), v0 = std::min(v0, v), v1 = std::max(v1, v);
+            }
+            u0 = std::clamp<qreal>(u0, 0, 1), u1 = std::clamp<qreal>(u1, 0, 1);
+            v0 = std::clamp<qreal>(v0, 0, 1), v1 = std::clamp<qreal>(v1, 0, 1);
+            const int tx0 = int(u0 * lw) / kTile, tx1 = std::min(int(u1 * lw) / kTile, (lw - 1) / kTile);
+            const int ty0 = int(v0 * lh) / kTile, ty1 = std::min(int(v1 * lh) / kTile, (lh - 1) / kTile);
+            nearest = m_pixelated && L == 0 && zz >= 3.0;
+            int uploads = 0;
+            for (int ty = ty0; ty <= ty1; ++ty) {
+                for (int tx = tx0; tx <= tx1; ++tx) {
+                    const quint64 key = (quint64(L) << 48) | (quint64(tx) << 24) | quint64(ty);
+                    // Content [cx0,cx1) plus a 1px apron so bilinear filtering
+                    // blends across tile seams.
+                    const int cx0 = tx * kTile, cx1 = std::min(cx0 + kTile, lw);
+                    const int cy0 = ty * kTile, cy1 = std::min(cy0 + kTile, lh);
+                    const int px0 = std::max(cx0 - 1, 0), px1 = std::min(cx1 + 1, lw);
+                    const int py0 = std::max(cy0 - 1, 0), py1 = std::min(cy1 + 1, lh);
+                    auto it = node->tiles.find(key);
+                    if (it == node->tiles.end()) {
+                        if (uploads >= kMaxUploadsPerFrame) {
+                            more = true; // the main texture shows through meanwhile
+                            continue;
+                        }
+                        ++uploads;
+                        QSGTexture *t = makeTexture(window(), *lv, QRect(px0, py0, px1 - px0, py1 - py0));
+                        it = node->tiles.insert(key, {t, 0});
+                    }
+                    it->stamp = node->frameNo;
+                    Vis v{it->tex, {}, {}};
+                    v.rect[0] = cx0 == 0 ? -1e9f : float(cx0) / lw;
+                    v.rect[1] = cy0 == 0 ? -1e9f : float(cy0) / lh;
+                    v.rect[2] = cx1 == lw ? 1e9f : float(cx1) / lw;
+                    v.rect[3] = cy1 == lh ? 1e9f : float(cy1) / lh;
+                    v.map[0] = float(px0) / lw;
+                    v.map[1] = float(py0) / lh;
+                    v.map[2] = float(lw) / (px1 - px0);
+                    v.map[3] = float(lh) / (py1 - py0);
+                    vis.push_back(v);
+                }
+            }
+        }
+    }
+
+    node->setTileNodeCount(vis.size());
+    const QRectF r = boundingRect();
+    for (size_t i = 0; i < vis.size(); ++i) {
+        TileNode *t = node->tileNodes[i];
+        QSGGeometry::updateRectGeometry(&t->geom, r);
+        CanvasMaterial &m = t->mat;
+        const CanvasMaterial &base = node->mat;
+        m.radius = base.radius;
+        std::copy(std::begin(base.size), std::end(base.size), m.size);
+        std::copy(std::begin(base.bg), std::end(base.bg), m.bg);
+        std::copy(std::begin(base.row0), std::end(base.row0), m.row0);
+        std::copy(std::begin(base.row1), std::end(base.row1), m.row1);
+        std::copy(std::begin(base.flags), std::end(base.flags), m.flags);
+        std::copy(std::begin(vis[i].rect), std::end(vis[i].rect), m.tileRect);
+        std::copy(std::begin(vis[i].map), std::end(vis[i].map), m.tileMap);
+        m.texture = vis[i].tex;
+        vis[i].tex->setFiltering(nearest ? QSGTexture::Nearest : QSGTexture::Linear);
+        t->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+    }
+
+    // Keep a few off-screen tiles; drop the least recently used beyond that.
+    const qsizetype keep = qsizetype(vis.size()) + kSpareTiles;
+    if (node->tiles.size() > keep) {
+        std::vector<std::pair<quint64, quint64>> byAge; // (stamp, key)
+        for (auto it = node->tiles.cbegin(); it != node->tiles.cend(); ++it)
+            if (it->stamp != node->frameNo)
+                byAge.emplace_back(it->stamp, it.key());
+        std::sort(byAge.begin(), byAge.end());
+        for (size_t i = 0; i < byAge.size() && node->tiles.size() > keep; ++i) {
+            delete node->tiles.value(byAge[i].second).tex;
+            node->tiles.remove(byAge[i].second);
+        }
+    }
+    if (more)
+        QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
 }

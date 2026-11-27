@@ -152,6 +152,7 @@ fn frames<'a>(data: &'a [u8], fmt: ImageFormat) -> Option<Box<dyn Iterator<Item 
             src_width: w,
             src_height: h,
             animated: true,
+            levels: Vec::new(),
         };
         Some((Arc::new(frame), Duration::from_secs_f64(ms / 1000.0)))
     };

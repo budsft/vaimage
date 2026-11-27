@@ -167,6 +167,7 @@ Window {
         anchors.fill: parent
         frameId: viewer.frameId
         preloadFrameId: viewer.preloadFrameId
+        tileFrameId: viewer.tileFrameId
         fitMode: Settings.fitMode
         keepView: Settings.keepZoom
         radius: win.fullscreen || win.maximized ? 0 : Settings.cornerRadius

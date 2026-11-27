@@ -12,6 +12,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 uvRow0;
     vec4 uvRow1;
     vec4 flags;
+    vec4 tileRect;  // draw only where tileRect.xy <= uv < tileRect.zw
+    vec4 tileMap;   // texture uv = (uv - tileMap.xy) * tileMap.zw
 };
 
 void main()

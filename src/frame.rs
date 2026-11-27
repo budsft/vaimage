@@ -32,6 +32,9 @@ pub struct Frame {
     pub src_height: u32,
     /// First frame of an animation (GIF/APNG/WebP); see `anim`.
     pub animated: bool,
+    /// For images larger than one texture: downscaled levels (half, quarter,
+    /// …), the last one small enough to show whole. See `pyramid`.
+    pub levels: Vec<Arc<Frame>>,
 }
 
 impl Frame {
@@ -43,7 +46,13 @@ impl Frame {
     }
 
     pub fn byte_size(&self) -> usize {
-        self.stride * self.height as usize
+        self.stride * self.height as usize + self.levels.iter().map(|l| l.byte_size()).sum::<usize>()
+    }
+
+    /// What to upload as the canvas' main texture: the frame itself, or the
+    /// base level of its pyramid when it is too large for one texture.
+    pub fn display_frame(self: &Arc<Self>) -> Arc<Frame> {
+        self.levels.last().cloned().unwrap_or_else(|| self.clone())
     }
 
     pub fn is_full_res(&self) -> bool {
@@ -101,6 +110,18 @@ impl FrameHandle {
     /// canvas can recognise a frame whose texture it already uploaded.
     pub fn key(&self) -> u64 {
         self.0.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize as u64)
+    }
+    /// Pyramid levels including the full-size frame (level 0).
+    pub fn level_count(&self) -> u32 {
+        self.f().map_or(0, |f| 1 + f.levels.len() as u32)
+    }
+    pub fn level(&self, i: u32) -> Box<FrameHandle> {
+        let f = match (&self.0, i) {
+            (Some(f), 0) => Some(f.clone()),
+            (Some(f), i) => f.levels.get(i as usize - 1).cloned(),
+            _ => None,
+        };
+        Box::new(FrameHandle(f))
     }
     pub fn clone_handle(&self) -> Box<FrameHandle> {
         Box::new(FrameHandle(self.0.clone()))
