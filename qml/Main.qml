@@ -14,12 +14,33 @@ Window {
     property bool cursorHidden: false
     property int benchArm: 0
     property color bgBase: Settings.background
+    // Size of the screen this window is on, in device pixels. `Screen` must be
+    // read here: on a non-Item object (Viewer) it falls back to the primary
+    // screen, which on multi-monitor / scaled setups is the wrong one.
+    // Use the window's effective (fractional) ratio: Screen.devicePixelRatio
+    // is the output's integer Wayland scale (3 for a 250% screen).
+    readonly property int screenPxWidth: Math.round(Screen.width * win.devicePixelRatio)
+    readonly property int screenPxHeight: Math.round(Screen.height * win.devicePixelRatio)
+    // While the window is being mapped these pass through the primary screen
+    // and the integer output scale; only hand the settled size to the viewer
+    // (until then it uses the size remembered from the last run).
+    onScreenPxWidthChanged: viewportSettle.restart()
+    onScreenPxHeightChanged: viewportSettle.restart()
+    Timer {
+        id: viewportSettle
+        interval: 250
+        onTriggered: {
+            viewer.viewportWidth = win.screenPxWidth;
+            viewer.viewportHeight = win.screenPxHeight;
+        }
+    }
 
     width: Settings.windowWidth
     height: Settings.windowHeight
     minimumWidth: 200
     minimumHeight: 150
-    visible: true
+    // Applied when the window completes, so -f opens straight into fullscreen.
+    visibility: viewer.startFullscreen ? Window.FullScreen : Window.Windowed
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
     title: viewer.fileName.length > 0 ? viewer.fileName + " — vaimage" : "vaimage"
@@ -36,7 +57,8 @@ Window {
     }
 
     function openMenu() {
-        menuLoader.active = true;
+        if (!menuLoader.item)
+            menuLoader.setSource("SettingsOverlay.qml", { imageViewer: viewer, imageCanvas: canvas, appWindow: win });
         menuLoader.item.open();
     }
 
@@ -128,8 +150,6 @@ Window {
         wrapAround: Settings.wrapAround
         sortMode: Settings.sortMode
         // Decode previews big enough for fullscreen on this screen.
-        viewportWidth: Math.round(Screen.width * Screen.devicePixelRatio)
-        viewportHeight: Math.round(Screen.height * Screen.devicePixelRatio)
 
         onImageChanged: {
             canvas.newImage();
@@ -403,10 +423,6 @@ Window {
                 else if (ctrl) { viewer.copyImage(); win.osd("Image copied"); }
                 else e.accepted = false;
                 break;
-            case Qt.Key_Delete:
-                if (viewer.isArchive) win.osd("Cannot delete inside an archive");
-                else if (viewer.trashCurrent()) win.osd("Moved to trash");
-                break;
             case Qt.Key_S:
                 win.slideshow = !win.slideshow;
                 win.osd(win.slideshow ? "Slideshow on" : "Slideshow off");
@@ -440,6 +456,7 @@ Window {
     }
 
     Text {
+        id: loadingLabel
         // Only shows up if a decode takes noticeably long.
         anchors.left: parent.left
         anchors.bottom: parent.bottom
@@ -449,12 +466,15 @@ Window {
         styleColor: "#80000000"
         font.pixelSize: 12
         text: "Loading…"
-        opacity: viewer.loading ? 1 : 0
-        Behavior on opacity {
-            SequentialAnimation {
-                PauseAnimation { duration: viewer.loading ? 250 : 0 }
-                NumberAnimation { duration: 120 }
-            }
+        // A Timer rather than an animated Behavior: running animations make
+        // the render loop draw every vsync, even while nothing is visible.
+        property bool armed: false
+        visible: armed && viewer.loading
+        Timer {
+            interval: 250
+            running: viewer.loading
+            onRunningChanged: if (running) loadingLabel.armed = false
+            onTriggered: loadingLabel.armed = true
         }
     }
 
@@ -489,36 +509,30 @@ Window {
         anchors.topMargin: 24
     }
 
+    // The pane and the menu are loaded by URL, not referenced as types: a type
+    // reference would make Main.qml resolve their imports (Kirigami, QQC2, the
+    // desktop style) at startup, costing ~40 ms before the first frame.
     Loader {
         id: paneLoader
         // Load the pane shortly after startup so the first frame isn't delayed.
-        active: false
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: win.fullscreen ? 28 : 18
-        sourceComponent: FloatingPane {
-            imageViewer: viewer
-            imageCanvas: canvas
-            appWindow: win
-            shown: Settings.paneAlwaysVisible || mouse.nearBottom || hovered
+        onLoaded: {
+            const pane = item;
+            pane.shown = Qt.binding(() => Settings.paneAlwaysVisible || mouse.nearBottom || pane.hovered);
         }
         Timer {
             running: true
             interval: 350
-            onTriggered: paneLoader.active = true
+            onTriggered: paneLoader.setSource("FloatingPane.qml", { imageViewer: viewer, imageCanvas: canvas, appWindow: win })
         }
     }
 
     Loader {
         id: menuLoader
-        active: false
         anchors.fill: parent
-        sourceComponent: SettingsOverlay {
-            imageViewer: viewer
-            imageCanvas: canvas
-            appWindow: win
-            onClosed: keys.forceActiveFocus()
-        }
+        onLoaded: item.closed.connect(() => keys.forceActiveFocus())
     }
 
     Loader {

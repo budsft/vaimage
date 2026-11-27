@@ -34,6 +34,8 @@ pub mod qobject {
         #[qproperty(i32, viewport_width)]
         #[qproperty(i32, viewport_height)]
         #[qproperty(bool, bench_active)]
+        /// Constant: the window should open fullscreen (-f).
+        #[qproperty(bool, start_fullscreen)]
         #[qproperty(QString, screenshot_path)]
         #[qproperty(QString, screenshot_ops)]
         type Viewer = super::ViewerRust;
@@ -64,8 +66,6 @@ pub mod qobject {
         fn copy_image(self: &Viewer);
         #[qinvokable]
         fn copy_path(self: &Viewer);
-        #[qinvokable]
-        fn trash_current(self: Pin<&mut Viewer>) -> bool;
         /// Bench mode: the frame for the current image has been presented.
         #[qinvokable]
         fn presented(self: Pin<&mut Viewer>);
@@ -111,6 +111,8 @@ struct Inner {
     /// early-decode thread (so the loader must not decode it again).
     startup_pending: Option<usize>,
     switching: bool,
+    /// A viewport change is queued (width and height are applied together).
+    target_pending: bool,
     nav_t0: Instant,
     bench_left: usize,
     bench_first_done: bool,
@@ -139,6 +141,7 @@ pub struct ViewerRust {
     viewport_width: i32,
     viewport_height: i32,
     bench_active: bool,
+    start_fullscreen: bool,
     screenshot_path: QString,
     screenshot_ops: QString,
     inner: Option<Box<Inner>>,
@@ -169,6 +172,7 @@ impl Default for ViewerRust {
             viewport_width: 0,
             viewport_height: 0,
             bench_active: false,
+            start_fullscreen: false,
             screenshot_path: QString::default(),
             screenshot_ops: QString::default(),
             inner: None,
@@ -211,6 +215,8 @@ impl cxx_qt::Initialize for qobject::Viewer {
             let _ = thread.queue(move |v| v.on_decoded(key, res, ms));
         });
         let st = startup::take();
+        let fs = startup::START_FULLSCREEN.load(std::sync::atomic::Ordering::Relaxed);
+        self.as_mut().set_start_fullscreen(fs);
         let cfg = crate::config::load();
         let target = (cfg.screen_width.max(640) as u32, cfg.screen_height.max(480) as u32);
         let loader = Loader::new(worker_threads(), (cfg.cache_mb.max(64) as usize) << 20, target, deliver);
@@ -227,6 +233,7 @@ impl cxx_qt::Initialize for qobject::Viewer {
             startup_pending: None,
             switching: false,
             nav_t0: Instant::now(),
+            target_pending: false,
             bench_left: 0,
             bench_first_done: false,
         }));
@@ -237,8 +244,8 @@ impl cxx_qt::Initialize for qobject::Viewer {
                 v.inner().loader.set_budget(mb << 20);
             })
             .release();
-        self.as_mut().on_viewport_width_changed(|v| v.update_target()).release();
-        self.as_mut().on_viewport_height_changed(|v| v.update_target()).release();
+        self.as_mut().on_viewport_width_changed(|v| v.schedule_target()).release();
+        self.as_mut().on_viewport_height_changed(|v| v.schedule_target()).release();
         self.as_mut()
             .on_sort_mode_changed(|v| {
                 if !v.is_archive {
@@ -262,10 +269,21 @@ impl qobject::Viewer {
         self.rust_mut().get_mut().inner.as_deref_mut().expect("viewer initialised")
     }
 
+    fn schedule_target(mut self: Pin<&mut Self>) {
+        if std::mem::replace(&mut self.as_mut().inner_mut().target_pending, true) {
+            return;
+        }
+        let _ = self.qt_thread().queue(|mut v| {
+            v.as_mut().inner_mut().target_pending = false;
+            v.update_target();
+        });
+    }
+
     fn update_target(self: Pin<&mut Self>) {
         let (w, h) = (self.viewport_width, self.viewport_height);
         if w > 0 && h > 0 {
             self.inner().loader.set_target((w as u32, h as u32));
+            self.request_window();
         }
     }
 
@@ -693,40 +711,6 @@ impl qobject::Viewer {
         ffi::copy_text_to_clipboard(&text);
     }
 
-    fn trash_current(mut self: Pin<&mut Self>) -> bool {
-        let Some(src) = self.inner().source.clone() else { return false };
-        let cur = self.inner().current;
-        let Some(fp) = src.file_path(cur) else { return false };
-        let ok = [("kioclient", true), ("kioclient6", true), ("gio", false)].iter().any(|(tool, kio)| {
-            let mut cmd = std::process::Command::new(tool);
-            if *kio {
-                cmd.arg("move").arg(&fp).arg("trash:/");
-            } else {
-                cmd.arg("trash").arg(&fp);
-            }
-            cmd.stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
-        });
-        if !ok {
-            self.as_mut().set_error_text(qs("Could not move file to trash"));
-            return false;
-        }
-        // Re-list and stay at the same position.
-        let dir = src.container().to_path_buf();
-        let sort = SortKey::from_index(self.sort_mode);
-        let thread = self.qt_thread();
-        self.as_mut().inner_mut().shown = None;
-        std::thread::spawn(move || {
-            if let Ok(s) = FsSource::list(&dir, sort) {
-                let s: Arc<dyn Source> = Arc::new(s);
-                let _ = thread.queue(move |v| v.install_source(s, cur as i64));
-            }
-        });
-        true
-    }
-
     fn presented(mut self: Pin<&mut Self>) {
         if !self.bench_active || self.frame_id == 0 {
             return;
@@ -736,11 +720,13 @@ impl qobject::Viewer {
             let inner = self.inner();
             (inner.nav_t0.elapsed().as_secs_f64() * 1000.0, inner.bench_first_done)
         };
+        // Wall-clock stamp so external tools can line frames up with their own clocks.
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         if !first_done {
-            println!("bench: first frame {:.1} ms after exec (decode {:.1} ms) [{name}]", startup::elapsed_ms(), self.decode_ms);
+            println!("bench: first frame {:.1} ms after exec (decode {:.1} ms) [{name}] @{unix:.6}", startup::elapsed_ms(), self.decode_ms);
             self.as_mut().inner_mut().bench_first_done = true;
         } else {
-            println!("bench: next -> presented {:.1} ms (decode {:.1} ms) [{name}]", t, self.decode_ms);
+            println!("bench: next -> presented {:.1} ms (decode {:.1} ms) [{name}] @{unix:.6}", t, self.decode_ms);
         }
         self.bench_step();
     }
@@ -749,7 +735,7 @@ impl qobject::Viewer {
         ffi::app_quit();
     }
 
-    fn bench_step(mut self: Pin<&mut Self>) {
+    fn bench_step(self: Pin<&mut Self>) {
         if self.inner().source.is_none() {
             // Navigate once the directory listing has arrived.
             let thread = self.qt_thread();
@@ -759,6 +745,19 @@ impl qobject::Viewer {
             });
             return;
         }
+        let interval = startup::BENCH_INTERVAL_MS.load(std::sync::atomic::Ordering::Relaxed);
+        if interval > 0 {
+            let thread = self.qt_thread();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(interval));
+                let _ = thread.queue(|v| v.bench_advance());
+            });
+        } else {
+            self.bench_advance();
+        }
+    }
+
+    fn bench_advance(mut self: Pin<&mut Self>) {
         let left = self.inner().bench_left;
         if left == 0 || self.index + 1 >= self.count {
             println!("bench: total {:.1} ms", startup::elapsed_ms());

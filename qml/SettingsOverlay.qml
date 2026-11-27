@@ -134,13 +134,6 @@ Item {
                             QQC2.Button { Layout.fillWidth: true; icon.name: "edit-copy"; text: "Copy image  (Ctrl+C)"; enabled: overlay.imageCanvas.hasImage; onClicked: overlay.run(() => overlay.imageViewer.copyImage()) }
                             QQC2.Button { Layout.fillWidth: true; icon.name: "edit-copy-path"; text: "Copy path  (Ctrl+Shift+C)"; onClicked: overlay.run(() => overlay.imageViewer.copyPath()) }
                             QQC2.Button { Layout.fillWidth: true; icon.name: "view-refresh"; text: "Reload  (F5)"; onClicked: overlay.run(() => overlay.imageViewer.reload()) }
-                            QQC2.Button {
-                                Layout.fillWidth: true
-                                icon.name: "user-trash"
-                                text: "Move to trash  (Del)"
-                                enabled: !overlay.imageViewer.isArchive && overlay.imageViewer.filePath.length > 0
-                                onClicked: overlay.run(() => { if (overlay.imageViewer.trashCurrent()) overlay.appWindow.osd("Moved to trash"); })
-                            }
                         }
 
                         Kirigami.Separator { Layout.fillWidth: true; Layout.topMargin: Kirigami.Units.smallSpacing }
@@ -380,7 +373,6 @@ Item {
                                 ["H / V", "Flip horizontal / vertical"],
                                 ["Ctrl+O / Ctrl+Shift+O", "Open file / folder"],
                                 ["Ctrl+C / Ctrl+Shift+C", "Copy image / path"],
-                                ["Del", "Move to trash"],
                                 ["S", "Slideshow"],
                                 ["I", "Info overlay"],
                                 ["F5", "Reload"],

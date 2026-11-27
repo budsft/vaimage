@@ -16,7 +16,11 @@ const USAGE: &str = "\
 vaimage [OPTIONS] [FILE | DIRECTORY | ARCHIVE]
 
 Options:
+  -f, --fullscreen
+                 start in fullscreen
   --bench N      print timings: first frame, then N navigations; then exit
+  --bench-interval MS
+                 wait MS between benchmark navigations (default 0)
   --screenshot PATH [OPS]
                  after the first frame, apply OPS (e.g. fit3,r), save
                  the window to PATH and exit (for testing)
@@ -34,6 +38,11 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--bench" => bench = Some(args.next().and_then(|n| n.parse().ok()).unwrap_or(10)),
+            "-f" | "--fullscreen" => startup::START_FULLSCREEN.store(true, std::sync::atomic::Ordering::Relaxed),
+            "--bench-interval" => {
+                let ms = args.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                startup::BENCH_INTERVAL_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+            }
             "--screenshot" => {
                 let p = args.next().unwrap_or_else(|| "vaimage-shot.png".into());
                 let ops = args.next().unwrap_or_default();
@@ -54,6 +63,9 @@ fn main() {
             _ => {}
         }
     }
+
+    // Before any thread exists (set_var is only sound single-threaded).
+    startup::prefer_nvidia_egl();
 
     // Start decoding the first image right away, in parallel with Qt startup.
     let cfg = config::load();

@@ -47,6 +47,17 @@ impl Frame {
     pub fn is_full_res(&self) -> bool {
         self.width >= self.src_width && self.height >= self.src_height
     }
+
+    /// Whether this frame has enough pixels to show the whole image fitted
+    /// to a `target` sized viewport (device pixels).
+    pub fn covers(&self, target: (u32, u32)) -> bool {
+        if self.is_full_res() || self.width.max(self.height) as f64 >= crate::decode::MAX_TEXTURE_SIDE as f64 * 0.98 {
+            return true;
+        }
+        let (tw, th) = if (5..=8).contains(&self.orientation) { (target.1, target.0) } else { target };
+        let need = f64::min(tw as f64 / self.src_width as f64, th as f64 / self.src_height as f64).min(1.0);
+        self.width as f64 >= self.src_width as f64 * need * 0.98
+    }
 }
 
 /// Opaque handle given to C++; keeps the frame alive while the render

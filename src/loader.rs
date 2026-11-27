@@ -129,8 +129,21 @@ impl Loader {
         st.cache.clear();
     }
 
+    /// Change the preview size. Cached previews too small for the new target
+    /// are dropped (callers should re-`request` afterwards).
     pub fn set_target(&self, target: (u32, u32)) {
-        self.shared.state.lock().unwrap().target = target;
+        let mut st = self.shared.state.lock().unwrap();
+        if st.target == target {
+            return;
+        }
+        st.target = target;
+        let stale: Vec<Key> =
+            st.cache.map.iter().filter(|(k, (f, _))| !k.full && !f.covers(target)).map(|(k, _)| *k).collect();
+        for k in stale {
+            if let Some(old) = st.cache.map.remove(&k) {
+                st.cache.bytes -= old.0.byte_size();
+            }
+        }
     }
 
     pub fn set_budget(&self, bytes: usize) {
@@ -212,7 +225,9 @@ fn worker(s: Arc<Shared>) {
             let mut st = s.state.lock().unwrap();
             st.inflight.remove(&k);
             let current = st.source.as_ref().is_some_and(|(id, _)| *id == k.source);
-            if let (true, Ok(f)) = (current, &res) {
+            // Decoded for a since-enlarged target: deliver it, but don't keep it.
+            let stale = !k.full && st.target != target && res.as_ref().is_ok_and(|f| !f.covers(st.target));
+            if let (true, false, Ok(f)) = (current, stale, &res) {
                 let protect = st.wanted.clone();
                 // A "preview" of a small image is already full resolution.
                 let store = Key { full: k.full || f.is_full_res(), ..k };
