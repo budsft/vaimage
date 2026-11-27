@@ -20,7 +20,8 @@ vaimage is read-only: it never modifies, moves or deletes your files. It writes 
 - **Lean EGL on NVIDIA-only systems.** If every GPU uses the NVIDIA driver and you haven't configured libglvnd yourself, vaimage tells glvnd to load only NVIDIA's EGL vendor. That skips Mesa/LLVM, about 80 MB and 20–35 ms. Set `VAIMAGE_KEEP_EGL_VENDORS=1` to turn this off.
 - **Archives.** Zip is random access. Other formats go through libarchive with a forward cursor. Small solid archives (7z, tar.xz) are decompressed once.
 
-Formats: JPEG via libjpeg-turbo. PNG/GIF/WebP/BMP/TIFF/ICO/QOI/TGA/PNM/HDR via the `image` crate. Anything else goes through
+Formats: JPEG via libjpeg-turbo. PNG/GIF/WebP/BMP/TIFF/ICO/QOI/TGA/PNM/HDR via the `image` crate.
+Animated GIF, APNG and WebP play. Frames are streamed by a player thread and kept in memory for looping, up to 128 MB. Anything else goes through
 Qt's `QImageReader`, which picks up kimageformats: JXL, AVIF/HEIF (if plugins are installed), RAW, PSD, KRA, EXR, SVG, …
 
 ## Performance

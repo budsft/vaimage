@@ -1,5 +1,6 @@
 //! vaimage — a fast, minimal image and archive viewer.
 
+mod anim;
 mod bridge;
 mod config;
 mod decode;

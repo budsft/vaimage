@@ -30,6 +30,8 @@ pub struct Frame {
     /// Size of the full image, as stored (before orientation).
     pub src_width: u32,
     pub src_height: u32,
+    /// First frame of an animation (GIF/APNG/WebP); see `anim`.
+    pub animated: bool,
 }
 
 impl Frame {

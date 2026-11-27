@@ -91,6 +91,7 @@ use std::time::{Duration, Instant};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
+use crate::anim;
 use crate::bridge::ffi;
 use crate::frame::{self, Frame};
 use crate::loader::{Key, Loader};
@@ -115,6 +116,9 @@ struct Inner {
     switching: bool,
     /// Frame handed to the canvas as `preload_frame_id`.
     preloaded: Option<Arc<Frame>>,
+    /// Animation playing for (source id, index); dropping it stops playback.
+    anim: Option<(u64, usize, anim::Player)>,
+    anim_token: u64,
     /// A viewport change is queued (width and height are applied together).
     target_pending: bool,
     nav_t0: Instant,
@@ -239,6 +243,8 @@ impl cxx_qt::Initialize for qobject::Viewer {
             startup_pending: None,
             switching: false,
             preloaded: None,
+            anim: None,
+            anim_token: 0,
             nav_t0: Instant::now(),
             target_pending: false,
             bench_left: 0,
@@ -474,6 +480,7 @@ impl qobject::Viewer {
                 self.as_mut().set_loading(false);
                 self.as_mut().set_error_text(qs(&format!("Cannot open {name}\n{e}")));
                 self.as_mut().inner_mut().shown = None;
+                self.as_mut().ensure_anim();
             }
         }
     }
@@ -491,6 +498,52 @@ impl qobject::Viewer {
             self.as_mut().image_changed();
         }
         self.as_mut().set_frame_id(id);
+        self.ensure_anim();
+    }
+
+    /// Start or stop animation playback to match the image on screen.
+    fn ensure_anim(mut self: Pin<&mut Self>) {
+        let (want, src) = {
+            let inner = self.inner();
+            match &inner.shown {
+                Some((s, i, f)) if *s == inner.source_id && *i == inner.current && f.animated && !self.bench_active => {
+                    (Some((*s, *i)), inner.source.clone())
+                }
+                _ => (None, None),
+            }
+        };
+        let playing = self.inner().anim.as_ref().map(|(s, i, _)| (*s, *i));
+        if playing == want {
+            return;
+        }
+        self.as_mut().inner_mut().anim = None;
+        let (Some((sid, idx)), Some(src)) = (want, src) else { return };
+        let token = {
+            let inner = self.as_mut().inner_mut();
+            inner.anim_token += 1;
+            inner.anim_token
+        };
+        let thread = self.qt_thread();
+        let name = src.name(idx);
+        let player = anim::play(
+            name,
+            move || src.read(idx).ok(),
+            move |f| thread.queue(move |v| v.on_anim_frame(token, f)).is_ok(),
+        );
+        self.as_mut().inner_mut().anim = Some((sid, idx, player));
+    }
+
+    fn on_anim_frame(self: Pin<&mut Self>, token: u64, f: Arc<Frame>) {
+        let ok = {
+            let inner = self.inner();
+            inner.anim_token == token
+                && matches!(&inner.anim, Some((s, i, _)) if *s == inner.source_id && *i == inner.current)
+        };
+        if !ok {
+            return;
+        }
+        let id = frame::publish(f);
+        self.set_frame_id(id);
     }
 
     fn show_current(mut self: Pin<&mut Self>) {
@@ -515,7 +568,8 @@ impl qobject::Viewer {
             _ => {}
         }
         self.as_mut().request_window();
-        self.update_preload();
+        self.as_mut().update_preload();
+        self.ensure_anim();
     }
 
     /// Index we expect to show next (direction of travel, no container hop).

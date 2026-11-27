@@ -85,7 +85,12 @@ pub fn decode(data: &[u8], name: &str, target: Option<(u32, u32)>) -> Result<Fra
         Kind::Qt => decode_qt(data, name, target),
     };
     match res {
-        Ok(f) => Ok(f),
+        Ok(mut f) => {
+            if let Kind::Crate(fmt) = kind {
+                f.animated = crate::anim::is_animated(data, fmt);
+            }
+            Ok(f)
+        }
         // Rust decoders are strict; give Qt a chance with odd files.
         Err(e) if kind != Kind::Qt => decode_qt(data, name, target).map_err(|e2| format!("{e}; {e2}")),
         Err(e) => Err(e),
@@ -152,6 +157,7 @@ fn decode_jpeg(data: &[u8], target: Option<(u32, u32)>) -> Result<Frame, String>
         orientation,
         src_width: w,
         src_height: h,
+        animated: false,
     })
 }
 
@@ -180,10 +186,11 @@ fn decode_crate(data: &[u8], fmt: image::ImageFormat) -> Result<Frame, String> {
         orientation,
         src_width: src_w,
         src_height: src_h,
+        animated: false,
     })
 }
 
-fn premultiply(px: &mut [u8]) {
+pub(crate) fn premultiply(px: &mut [u8]) {
     for p in px.chunks_exact_mut(4) {
         let a = p[3] as u16;
         if a != 255 {
@@ -214,6 +221,7 @@ fn decode_qt(data: &[u8], name: &str, target: Option<(u32, u32)>) -> Result<Fram
         orientation: 1,
         src_width,
         src_height,
+        animated: false,
         pixels: Pixels::Qt(q),
     })
 }
