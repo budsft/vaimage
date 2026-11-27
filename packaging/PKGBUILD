@@ -14,6 +14,9 @@ optdepends=('kio: move to trash via kioclient'
             'libheif: HEIF/HEIC support through kimageformats')
 provides=('vaimage')
 conflicts=('vaimage')
+# makepkg's LTO turns the cxx/cxx-qt C++ objects into GCC IR that rustc's link
+# cannot resolve; the release profile already does (Rust) LTO and stripping.
+options=('!lto' '!debug')
 
 build() {
   cd "$startdir/.."

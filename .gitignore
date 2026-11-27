@@ -3,3 +3,6 @@
 *.swp
 /tools/gen-testdata/target
 .qmlls.ini
+/packaging/pkg
+/packaging/src
+/packaging/*.pkg.tar.*
