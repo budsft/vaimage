@@ -1,0 +1,32 @@
+[package]
+name = "vaimage"
+version = "0.1.0"
+edition = "2021"
+description = "Fast, minimal image & archive viewer (Rust + Qt Quick)"
+license = "MIT"
+repository = "https://github.com/budsft/vaimage"
+
+[dependencies]
+cxx = "1.0"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
+turbojpeg = { version = "1.5", default-features = false, features = ["pkg-config"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "bmp", "ico", "tiff", "qoi", "tga", "pnm", "hdr"] }
+kamadak-exif = "0.6"
+zip = { version = "2", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd", "lzma"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+dirs = "6"
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = false
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 3

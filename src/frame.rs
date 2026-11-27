@@ -1,0 +1,110 @@
+//! Decoded image frames and the small registry used to hand them to the
+//! C++ render item without copying pixel data.
+
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::bridge::ffi::QtDecoded;
+
+/// Pixel storage. Always 4 bytes per pixel, RGBA order; premultiplied when
+/// `has_alpha` is set, otherwise the 4th byte is 0xFF (RGBX).
+pub enum Pixels {
+    Owned(Vec<u8>),
+    Qt(cxx::UniquePtr<QtDecoded>),
+}
+
+// SAFETY: QtDecoded wraps an immutable QImage that is never touched again
+// after decoding; QImage is implicitly shared and safe to read from any thread.
+unsafe impl Send for Pixels {}
+unsafe impl Sync for Pixels {}
+
+pub struct Frame {
+    pub pixels: Pixels,
+    /// Size of the pixel buffer (may be a reduced-size preview).
+    pub width: u32,
+    pub height: u32,
+    pub stride: usize,
+    pub has_alpha: bool,
+    /// EXIF orientation (1..=8) still to be applied at display time.
+    pub orientation: u8,
+    /// Size of the full image, as stored (before orientation).
+    pub src_width: u32,
+    pub src_height: u32,
+}
+
+impl Frame {
+    pub fn bytes(&self) -> &[u8] {
+        match &self.pixels {
+            Pixels::Owned(v) => v,
+            Pixels::Qt(q) => q.as_ref().map(|q| q.pixels()).unwrap_or(&[]),
+        }
+    }
+
+    pub fn byte_size(&self) -> usize {
+        self.stride * self.height as usize
+    }
+
+    pub fn is_full_res(&self) -> bool {
+        self.width >= self.src_width && self.height >= self.src_height
+    }
+}
+
+/// Opaque handle given to C++; keeps the frame alive while the render
+/// thread may still be uploading it.
+pub struct FrameHandle(Option<Arc<Frame>>);
+
+impl FrameHandle {
+    pub fn valid(&self) -> bool {
+        self.0.is_some()
+    }
+    fn f(&self) -> Option<&Frame> {
+        self.0.as_deref()
+    }
+    pub fn width(&self) -> u32 {
+        self.f().map_or(0, |f| f.width)
+    }
+    pub fn height(&self) -> u32 {
+        self.f().map_or(0, |f| f.height)
+    }
+    pub fn stride(&self) -> usize {
+        self.f().map_or(0, |f| f.stride)
+    }
+    pub fn has_alpha(&self) -> bool {
+        self.f().is_some_and(|f| f.has_alpha)
+    }
+    pub fn orientation(&self) -> u8 {
+        self.f().map_or(1, |f| f.orientation)
+    }
+    pub fn src_width(&self) -> u32 {
+        self.f().map_or(0, |f| f.src_width)
+    }
+    pub fn src_height(&self) -> u32 {
+        self.f().map_or(0, |f| f.src_height)
+    }
+    pub fn pixels(&self) -> &[u8] {
+        self.f().map_or(&[], |f| f.bytes())
+    }
+    pub fn clone_handle(&self) -> Box<FrameHandle> {
+        Box::new(FrameHandle(self.0.clone()))
+    }
+}
+
+static NEXT_ID: AtomicI64 = AtomicI64::new(1);
+static REGISTRY: Mutex<Vec<(i64, Arc<Frame>)>> = Mutex::new(Vec::new());
+const REGISTRY_KEEP: usize = 4;
+
+/// Make a frame available to the render item under a fresh id.
+pub fn publish(frame: Arc<Frame>) -> i64 {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let mut reg = REGISTRY.lock().unwrap();
+    reg.push((id, frame));
+    let excess = reg.len().saturating_sub(REGISTRY_KEEP);
+    reg.drain(..excess);
+    id
+}
+
+pub fn frame_acquire(id: i64) -> Box<FrameHandle> {
+    let reg = REGISTRY.lock().unwrap();
+    let f = reg.iter().rev().find(|(i, _)| *i == id).map(|(_, f)| f.clone());
+    Box::new(FrameHandle(f))
+}

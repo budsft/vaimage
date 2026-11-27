@@ -1,0 +1,530 @@
+import QtQuick
+import QtQuick.Window
+import Vaimage
+
+// Deliberately only QtQuick + our module at startup: the pane (Kirigami
+// icons) and the menu (Kirigami/QQC2) are loaded lazily.
+Window {
+    id: win
+
+    readonly property bool fullscreen: visibility === Window.FullScreen
+    readonly property bool maximized: visibility === Window.Maximized
+    property bool slideshow: false
+    property bool showInfo: false
+    property bool cursorHidden: false
+    property int benchArm: 0
+    property color bgBase: Settings.background
+
+    width: Settings.windowWidth
+    height: Settings.windowHeight
+    minimumWidth: 200
+    minimumHeight: 150
+    visible: true
+    color: "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: viewer.fileName.length > 0 ? viewer.fileName + " — vaimage" : "vaimage"
+
+    function toggleFullscreen() {
+        if (fullscreen)
+            showNormal();
+        else
+            showFullScreen();
+    }
+
+    function osd(text) {
+        osdItem.show(text);
+    }
+
+    function openMenu() {
+        menuLoader.active = true;
+        menuLoader.item.open();
+    }
+
+    function toggleMenu() {
+        if (menuLoader.item && menuLoader.item.opened)
+            menuLoader.item.close();
+        else
+            openMenu();
+    }
+
+    function openFileDialog(folder) {
+        dialogLoader.active = true;
+        dialogLoader.item.openDialog(folder);
+    }
+
+    function fitModeName(m) {
+        return ["Fit (shrink only)", "Fit to window", "Fill window", "Fit width", "Fit height", "Original size"][m];
+    }
+
+    function resizeToImage() {
+        if (!Settings.resizeWindowToImage || fullscreen || maximized || viewer.imageWidth <= 0)
+            return;
+        const dpr = Screen.devicePixelRatio;
+        const maxW = Screen.desktopAvailableWidth * 0.9, maxH = Screen.desktopAvailableHeight * 0.9;
+        let w = viewer.imageWidth / dpr, h = viewer.imageHeight / dpr;
+        const s = Math.min(1, maxW / w, maxH / h);
+        win.width = Math.max(minimumWidth, Math.round(w * s));
+        win.height = Math.max(minimumHeight, Math.round(h * s));
+    }
+
+    onClosing: {
+        if (!fullscreen && !maximized) {
+            Settings.windowWidth = width;
+            Settings.windowHeight = height;
+        }
+        Settings.save();
+    }
+
+    // --screenshot: once the image is up, run the ops, grab and quit.
+    property bool shotStarted: false
+    function runScreenshot() {
+        shotStarted = true;
+        const ops = viewer.screenshotOps.length > 0 ? viewer.screenshotOps.split(",") : [];
+        let i = 0;
+        const step = () => {
+            if (i < ops.length) {
+                const op = ops[i++];
+                if (op === "menu") toggleMenu();
+                else if (op === "pane") Settings.paneAlwaysVisible = true;
+                else if (op === "next") viewer.next();
+                else if (op === "fs") showFullScreen();
+                else if (op.startsWith("zoom")) canvas.setZoomPercentAt(parseFloat(op.slice(4)), width / 2, height / 2);
+                else if (op.startsWith("fit")) canvas.fitMode = parseInt(op.slice(3));
+                else if (op === "r") canvas.rotate(1);
+                else if (op === "h") canvas.flip(true);
+                else if (op.startsWith("menutab")) { toggleMenu(); }
+                shotTimer.start();
+                return;
+            }
+            contentItem.grabToImage(r => {
+                r.saveToFile(viewer.screenshotPath);
+                viewer.quit();
+            });
+        };
+        shotTimer.step = step;
+        shotTimer.start();
+    }
+    Timer {
+        id: shotTimer
+        property var step
+        interval: 700
+        onTriggered: step()
+    }
+
+    onFrameSwapped: {
+        if (!shotStarted && viewer.screenshotPath.length > 0 && canvas.hasImage)
+            runScreenshot();
+        if (benchArm > 0 && --benchArm === 0)
+            viewer.presented();
+    }
+
+    Viewer {
+        id: viewer
+
+        prefetchAhead: Settings.prefetchAhead
+        prefetchBehind: Settings.prefetchBehind
+        cacheMb: Settings.cacheMb
+        crossContainer: Settings.crossContainer
+        wrapAround: Settings.wrapAround
+        sortMode: Settings.sortMode
+        // Decode previews big enough for fullscreen on this screen.
+        viewportWidth: Math.round(Screen.width * Screen.devicePixelRatio)
+        viewportHeight: Math.round(Screen.height * Screen.devicePixelRatio)
+
+        onImageChanged: {
+            canvas.newImage();
+            Qt.callLater(win.resizeToImage);
+        }
+        onFrameIdChanged: if (benchActive) win.benchArm = 1
+        onViewportWidthChanged: Settings.screenWidth = viewportWidth
+        onViewportHeightChanged: Settings.screenHeight = viewportHeight
+        onContainerPathChanged: if (containerPath.length > 0) Settings.addRecent(isArchive ? containerPath : (filePath.length > 0 ? filePath : containerPath))
+    }
+
+    ImageCanvas {
+        id: canvas
+
+        anchors.fill: parent
+        frameId: viewer.frameId
+        fitMode: Settings.fitMode
+        keepView: Settings.keepZoom
+        radius: win.fullscreen || win.maximized ? 0 : Settings.cornerRadius
+        backgroundColor: Qt.rgba(win.bgBase.r, win.bgBase.g, win.bgBase.b, win.fullscreen ? 1 : Settings.backgroundOpacity)
+        checkerboard: Settings.checkerboard
+        pixelated: Settings.pixelatedZoom
+        onNeedFullResolution: viewer.requestFullResolution()
+        onFitModeChanged: if (Settings.fitMode !== fitMode) Settings.fitMode = fitMode
+    }
+
+    // ---------------------------------------------------------------- input
+    MouseArea {
+        id: mouse
+
+        readonly property int edge: 8
+        property point pressPos
+        property point lastPos
+        property bool moved: false
+        property bool resizing: false
+        property real wheelAccum: 0
+        readonly property bool nearBottom: containsMouse && mouseY > height - Math.max(110, height * 0.16)
+
+        function edgesAt(x, y) {
+            if (win.fullscreen || win.maximized)
+                return 0;
+            let e = 0;
+            if (x < edge) e |= Qt.LeftEdge;
+            if (x > width - edge) e |= Qt.RightEdge;
+            if (y < edge) e |= Qt.TopEdge;
+            if (y > height - edge) e |= Qt.BottomEdge;
+            return e;
+        }
+
+        function cursorFor(x, y) {
+            if (win.cursorHidden)
+                return Qt.BlankCursor;
+            const e = edgesAt(x, y);
+            if ((e & Qt.LeftEdge && e & Qt.TopEdge) || (e & Qt.RightEdge && e & Qt.BottomEdge))
+                return Qt.SizeFDiagCursor;
+            if ((e & Qt.RightEdge && e & Qt.TopEdge) || (e & Qt.LeftEdge && e & Qt.BottomEdge))
+                return Qt.SizeBDiagCursor;
+            if (e & (Qt.LeftEdge | Qt.RightEdge))
+                return Qt.SizeHorCursor;
+            if (e & (Qt.TopEdge | Qt.BottomEdge))
+                return Qt.SizeVerCursor;
+            if (pressed && moved && canvas.pannable)
+                return Qt.ClosedHandCursor;
+            return Qt.ArrowCursor;
+        }
+
+        function activity() {
+            win.cursorHidden = false;
+            hideCursorTimer.restart();
+        }
+
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton | Qt.BackButton | Qt.ForwardButton
+        cursorShape: cursorFor(mouseX, mouseY)
+
+        onPressed: m => {
+            activity();
+            pressPos = Qt.point(m.x, m.y);
+            lastPos = pressPos;
+            moved = false;
+            resizing = false;
+            if (m.button === Qt.LeftButton) {
+                const e = edgesAt(m.x, m.y);
+                if (e) {
+                    resizing = true;
+                    win.startSystemResize(e);
+                }
+            }
+        }
+        onPositionChanged: m => {
+            activity();
+            if (!(m.buttons & Qt.LeftButton) || resizing)
+                return;
+            if (!moved) {
+                if (Math.hypot(m.x - pressPos.x, m.y - pressPos.y) < 6)
+                    return;
+                moved = true;
+                if (!canvas.pannable) {
+                    if (!win.fullscreen && !win.maximized)
+                        win.startSystemMove();
+                    return;
+                }
+            }
+            if (canvas.pannable)
+                canvas.panBy(m.x - lastPos.x, m.y - lastPos.y);
+            lastPos = Qt.point(m.x, m.y);
+        }
+        onReleased: m => {
+            if (resizing) {
+                resizing = false;
+                return;
+            }
+            if (m.button === Qt.LeftButton && !moved) {
+                if (Settings.clickNavigation) {
+                    if (m.x < width / 2) viewer.prev();
+                    else viewer.next();
+                }
+            } else if (m.button === Qt.MiddleButton) {
+                win.toggleFullscreen();
+            } else if (m.button === Qt.RightButton) {
+                win.toggleMenu();
+            } else if (m.button === Qt.BackButton) {
+                viewer.prev();
+            } else if (m.button === Qt.ForwardButton) {
+                viewer.next();
+            }
+        }
+        onWheel: w => {
+            activity();
+            const dy = w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x;
+            if ((w.modifiers & Qt.ControlModifier) || !Settings.wheelNavigates) {
+                canvas.zoomAt(Math.pow(1.0018, dy), w.x, w.y);
+                return;
+            }
+            // Pannable images scroll first, then page at the edge.
+            if (canvas.pannable && canvas.scrollPages(-dy / 120 * 0.25)) {
+                wheelAccum = 0;
+                return;
+            }
+            wheelAccum += dy;
+            if (Math.abs(wheelAccum) >= 120) {
+                if (wheelAccum < 0) viewer.next();
+                else viewer.prev();
+                wheelAccum = 0;
+            }
+        }
+
+        DropArea {
+            anchors.fill: parent
+            onDropped: d => {
+                if (d.hasUrls && d.urls.length > 0)
+                    viewer.open(d.urls[0].toString());
+            }
+        }
+    }
+
+    Timer {
+        id: hideCursorTimer
+        interval: 1500
+        onTriggered: if (win.fullscreen && !(paneLoader.item && paneLoader.item.hovered)) win.cursorHidden = true
+    }
+    onVisibilityChanged: {
+        cursorHidden = false;
+        hideCursorTimer.restart();
+    }
+
+    Timer {
+        id: slideshowTimer
+        interval: Math.max(500, Settings.slideshowSeconds * 1000)
+        repeat: true
+        running: win.slideshow
+        onTriggered: viewer.next()
+    }
+
+    // --------------------------------------------------------- keyboard
+    Item {
+        id: keys
+        focus: true
+        anchors.fill: parent
+
+        Keys.onPressed: e => {
+            const ctrl = e.modifiers & Qt.ControlModifier;
+            const shift = e.modifiers & Qt.ShiftModifier;
+            const cx = win.width / 2, cy = win.height / 2;
+            e.accepted = true;
+            switch (e.key) {
+            case Qt.Key_Right:
+            case Qt.Key_PageDown:
+            case Qt.Key_N:
+                if (ctrl) viewer.nextContainer(); else viewer.next();
+                break;
+            case Qt.Key_Left:
+            case Qt.Key_PageUp:
+            case Qt.Key_Backspace:
+            case Qt.Key_P:
+                if (ctrl) viewer.prevContainer(); else viewer.prev();
+                break;
+            case Qt.Key_BracketRight: viewer.nextContainer(); break;
+            case Qt.Key_BracketLeft: viewer.prevContainer(); break;
+            case Qt.Key_Space:
+                if (shift) { if (!canvas.scrollPages(-1)) viewer.prev(); }
+                else if (!canvas.scrollPages(1)) viewer.next();
+                break;
+            case Qt.Key_Down:
+                if (canvas.pannable) canvas.panBy(0, -120); else viewer.next();
+                break;
+            case Qt.Key_Up:
+                if (canvas.pannable) canvas.panBy(0, 120); else viewer.prev();
+                break;
+            case Qt.Key_Home: viewer.first(); break;
+            case Qt.Key_End: viewer.last(); break;
+            case Qt.Key_F:
+            case Qt.Key_F11:
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+                win.toggleFullscreen();
+                break;
+            case Qt.Key_Escape:
+                if (menuLoader.item && menuLoader.item.opened) menuLoader.item.close();
+                else if (win.fullscreen) win.showNormal();
+                else if (win.slideshow) win.slideshow = false;
+                break;
+            case Qt.Key_M:
+                win.toggleMenu();
+                break;
+            case Qt.Key_0:
+            case Qt.Key_W:
+                if (ctrl && e.key === Qt.Key_W) { win.close(); break; }
+                canvas.resetView();
+                win.osd(win.fitModeName(canvas.fitMode));
+                break;
+            case Qt.Key_1:
+                canvas.setZoomPercentAt(100, cx, cy);
+                win.osd("100%");
+                break;
+            case Qt.Key_2: canvas.setZoomPercentAt(200, cx, cy); win.osd("200%"); break;
+            case Qt.Key_Z: {
+                const m = (canvas.fitMode + 1) % 6;
+                canvas.fitMode = m;
+                win.osd(win.fitModeName(m));
+                break;
+            }
+            case Qt.Key_Plus:
+            case Qt.Key_Equal:
+                canvas.zoomAt(1.25, cx, cy);
+                win.osd(Math.round(canvas.zoomPercent) + "%");
+                break;
+            case Qt.Key_Minus:
+                canvas.zoomAt(0.8, cx, cy);
+                win.osd(Math.round(canvas.zoomPercent) + "%");
+                break;
+            case Qt.Key_R:
+                canvas.rotate(shift ? -1 : 1);
+                break;
+            case Qt.Key_L:
+                canvas.rotate(-1);
+                break;
+            case Qt.Key_H:
+                canvas.flip(true);
+                break;
+            case Qt.Key_V:
+                canvas.flip(false);
+                break;
+            case Qt.Key_O:
+                if (ctrl) win.openFileDialog(shift);
+                else e.accepted = false;
+                break;
+            case Qt.Key_C:
+                if (ctrl && shift) { viewer.copyPath(); win.osd("Path copied"); }
+                else if (ctrl) { viewer.copyImage(); win.osd("Image copied"); }
+                else e.accepted = false;
+                break;
+            case Qt.Key_Delete:
+                if (viewer.isArchive) win.osd("Cannot delete inside an archive");
+                else if (viewer.trashCurrent()) win.osd("Moved to trash");
+                break;
+            case Qt.Key_S:
+                win.slideshow = !win.slideshow;
+                win.osd(win.slideshow ? "Slideshow on" : "Slideshow off");
+                break;
+            case Qt.Key_I:
+                win.showInfo = !win.showInfo;
+                break;
+            case Qt.Key_F5:
+                viewer.reload();
+                break;
+            case Qt.Key_Q:
+                win.close();
+                break;
+            default:
+                e.accepted = false;
+            }
+        }
+    }
+
+    // -------------------------------------------------------- overlays
+    Text {
+        anchors.centerIn: parent
+        width: parent.width - 48
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        visible: !canvas.hasImage && !viewer.loading
+        color: "#c8c8c8"
+        font.pixelSize: 15
+        text: viewer.errorText.length > 0 ? viewer.errorText
+            : "Drop an image, folder or archive here\nCtrl+O to open · M for menu"
+    }
+
+    Text {
+        // Only shows up if a decode takes noticeably long.
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 14
+        color: "#d0d0d0"
+        style: Text.Outline
+        styleColor: "#80000000"
+        font.pixelSize: 12
+        text: "Loading…"
+        opacity: viewer.loading ? 1 : 0
+        Behavior on opacity {
+            SequentialAnimation {
+                PauseAnimation { duration: viewer.loading ? 250 : 0 }
+                NumberAnimation { duration: 120 }
+            }
+        }
+    }
+
+    Column {
+        visible: win.showInfo
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.margins: 16
+        spacing: 2
+        Repeater {
+            model: [
+                viewer.fileName,
+                viewer.imageWidth + " × " + viewer.imageHeight + "   " + Math.round(canvas.zoomPercent) + "%",
+                (viewer.index + 1) + " / " + viewer.count + (viewer.isArchive ? "   in " + viewer.containerName : ""),
+                "decode " + viewer.decodeMs.toFixed(1) + " ms"
+            ]
+            Text {
+                required property string modelData
+                text: modelData
+                color: "white"
+                style: Text.Outline
+                styleColor: "#a0000000"
+                font.pixelSize: 13
+            }
+        }
+    }
+
+    Osd {
+        id: osdItem
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 24
+    }
+
+    Loader {
+        id: paneLoader
+        // Load the pane shortly after startup so the first frame isn't delayed.
+        active: false
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: win.fullscreen ? 28 : 18
+        sourceComponent: FloatingPane {
+            imageViewer: viewer
+            imageCanvas: canvas
+            appWindow: win
+            shown: Settings.paneAlwaysVisible || mouse.nearBottom || hovered
+        }
+        Timer {
+            running: true
+            interval: 350
+            onTriggered: paneLoader.active = true
+        }
+    }
+
+    Loader {
+        id: menuLoader
+        active: false
+        anchors.fill: parent
+        sourceComponent: SettingsOverlay {
+            imageViewer: viewer
+            imageCanvas: canvas
+            appWindow: win
+            onClosed: keys.forceActiveFocus()
+        }
+    }
+
+    Loader {
+        id: dialogLoader
+        active: false
+        source: "OpenDialog.qml"
+        onLoaded: item.viewer = viewer
+    }
+}

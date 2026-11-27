@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=vaimage
+GenericName=Image Viewer
+Comment=Fast, minimal image and archive viewer
+Exec=vaimage %f
+Icon=image-x-generic
+Terminal=false
+Categories=Graphics;Viewer;Qt;KDE;
+Keywords=image;photo;picture;viewer;comic;manga;archive;
+StartupWMClass=vaimage
+MimeType=image/jpeg;image/png;image/apng;image/gif;image/webp;image/bmp;image/tiff;image/x-icon;image/vnd.microsoft.icon;image/qoi;image/x-tga;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/vnd.radiance;image/jxl;image/avif;image/heif;image/heic;image/svg+xml;image/svg+xml-compressed;image/vnd.adobe.photoshop;application/x-krita;image/openraster;image/x-exr;image/x-xcf;image/x-pcx;image/jp2;image/x-dds;image/x-adobe-dng;image/x-canon-cr2;image/x-canon-cr3;image/x-nikon-nef;image/x-sony-arw;image/x-fuji-raf;image/x-olympus-orf;image/x-panasonic-rw2;image/x-pentax-pef;image/x-samsung-srw;application/zip;application/vnd.comicbook+zip;application/x-cbz;application/vnd.rar;application/x-rar;application/vnd.comicbook-rar;application/x-cbr;application/x-7z-compressed;application/x-cb7;application/x-tar;application/x-cbt;application/x-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;inode/directory;

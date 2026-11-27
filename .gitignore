@@ -1,0 +1,5 @@
+/target
+*.qsb
+*.swp
+/tools/gen-testdata/target
+.qmlls.ini
