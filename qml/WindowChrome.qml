@@ -19,51 +19,79 @@ Item {
     readonly property bool hovered: dragArea.containsMouse || quitArea.containsMouse
     readonly property bool nearTopRight: forced || active && py < 72 && px > width - 96
 
-    // Drag handle: moves the window. The canvas itself drags the image.
-    Rectangle {
+    // Drag handle: a pill, as in varbdawn, with the app icon between two
+    // rows of dots and the name underneath. It moves the window; the canvas
+    // itself drags the image.
+    Item {
         id: handle
         anchors.horizontalCenter: parent.horizontalCenter
         y: 8
-        width: 64
-        height: 46
-        radius: 12
-        color: dragArea.containsMouse ? "#e62c2c30" : "#d91a1a1c"
-        border.color: "#2effffff"
+        width: pill.width
+        height: pill.height + 4 + nameLabel.height
         opacity: (chrome.nearTop || dragArea.containsMouse || dragArea.pressed) && !chrome.appWindow.fullscreen ? 1 : 0
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
 
-        Image {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 5
-            width: 24
-            height: 24
-            sourceSize: Qt.size(24, 24)
-            source: "qrc:/qt/qml/Vaimage/packaging/icons/vaimage-small.svg"
-            asynchronous: true
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 4
-            text: "vaimage"
-            color: "#b0ffffff"
-            font.pixelSize: 9
-            font.letterSpacing: 0.5
+        Rectangle {
+            id: pill
+            width: grip.implicitWidth + 20
+            height: 20
+            radius: height / 2
+            color: dragArea.containsMouse ? "#e62c2c30" : "#d91a1a1c"
+            border.color: "#2effffff"
+
+            Row {
+                id: grip
+                anchors.centerIn: parent
+                spacing: 6
+
+                component Dots: Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    Repeater {
+                        model: 3
+                        Rectangle { width: 4; height: 4; radius: 2; color: "#a0ffffff" }
+                    }
+                }
+
+                Dots {}
+                Image {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 12
+                    height: 12
+                    sourceSize: Qt.size(12, 12)
+                    source: "qrc:/qt/qml/Vaimage/packaging/icons/vaimage-small.svg"
+                    asynchronous: true
+                }
+                Dots {}
+            }
+
+            MouseArea {
+                id: dragArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.SizeAllCursor
+                property point start
+                onPressed: m => start = Qt.point(m.x, m.y)
+                onPositionChanged: m => {
+                    if (pressed && Math.abs(m.x - start.x) + Math.abs(m.y - start.y) > 4)
+                        chrome.appWindow.startSystemMove();
+                }
+                onDoubleClicked: chrome.appWindow.toggleFullscreen()
+            }
         }
 
-        MouseArea {
-            id: dragArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.SizeAllCursor
-            property point start
-            onPressed: m => start = Qt.point(m.x, m.y)
-            onPositionChanged: m => {
-                if (pressed && Math.abs(m.x - start.x) + Math.abs(m.y - start.y) > 4)
-                    chrome.appWindow.startSystemMove();
-            }
-            onDoubleClicked: chrome.appWindow.toggleFullscreen()
+        // Styled like the file name above the bottom pane.
+        Text {
+            id: nameLabel
+            anchors.horizontalCenter: pill.horizontalCenter
+            anchors.top: pill.bottom
+            anchors.topMargin: 4
+            text: "vaimage"
+            color: "white"
+            font.pixelSize: 11
+            style: Text.Outline
+            styleColor: "#90000000"
         }
     }
 
