@@ -1,0 +1,79 @@
+# Maintainer: budsft
+#
+# AUR package built from the latest commit on main (https://aur.archlinux.org/packages/vaimage-git).
+# pkgver() makes the version from git, so this only needs pushing to the AUR when the PKGBUILD itself
+# changes (dependencies, build steps), never for new commits. release.yml pushes it when it differs.
+pkgname=vaimage-git
+pkgver=0.1.0.r0.gff69038
+pkgrel=1
+pkgdesc="Fast, minimal image and archive viewer (Rust + Qt Quick) - git version"
+arch=('x86_64')
+url="https://github.com/budsft/vaimage"
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-imageformats' 'qt6-svg' 'kirigami' 'qqc2-desktop-style'
+         'kimageformats' 'libjpeg-turbo' 'libarchive' 'bzip2' 'hicolor-icon-theme'
+         'libgcc' 'libstdc++' 'glibc')
+makedepends=('git' 'cargo' 'qt6-shadertools' 'pkgconf' 'librsvg')
+optdepends=('libavif: AVIF support through kimageformats'
+            'libheif: HEIF/HEIC support through kimageformats')
+provides=('vaimage')
+conflicts=('vaimage')
+# makepkg's LTO turns the cxx/cxx-qt C++ objects into GCC IR that rustc's link
+# cannot resolve; the release profile already does (Rust) LTO and stripping.
+options=('!lto' '!debug')
+source=("vaimage::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd vaimage
+  # 0.1.0.r5.g414644a: last release tag, commits since, commit hash
+  git describe --long --tags --abbrev=7 --match 'v[0-9]*' | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+prepare() {
+  cd vaimage
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd vaimage
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # Keep the build directory out of the binary (panic locations, C++ __FILE__).
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build"
+  export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$srcdir=/build"
+  export CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$srcdir=/build"
+  cargo build --frozen --release
+
+  # App icon PNGs for the hicolor theme. Sizes up to 32 px use the simplified drawing.
+  local size src
+  for size in 16 22 24 32 48 64 128 256 512; do
+    src=packaging/icons/vaimage.svg
+    (( size <= 32 )) && src=packaging/icons/vaimage-small.svg
+    mkdir -p "target/icons/${size}x${size}"
+    rsvg-convert -w "$size" -h "$size" "$src" -o "target/icons/${size}x${size}/vaimage.png"
+  done
+}
+
+check() {
+  cd vaimage
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build"
+  export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$srcdir=/build"
+  export CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$srcdir=/build"
+  QT_QPA_PLATFORM=offscreen cargo test --frozen --release
+}
+
+package() {
+  cd vaimage
+  install -Dm755 target/release/vaimage "$pkgdir/usr/bin/vaimage"
+  install -Dm644 packaging/vaimage.desktop "$pkgdir/usr/share/applications/vaimage.desktop"
+  install -Dm644 packaging/icons/vaimage.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vaimage.svg"
+  local dir
+  for dir in target/icons/*x*; do
+    install -Dm644 "$dir/vaimage.png" "$pkgdir/usr/share/icons/hicolor/${dir##*/}/apps/vaimage.png"
+  done
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

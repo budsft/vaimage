@@ -25,15 +25,18 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write # create the GitHub release and upload assets
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     env:
       TAG: ${{ github.ref_name }}
     steps:
       - name: Install dependencies
-        # Everything in the PKGBUILD's depends + makedepends, so makepkg's dependency check passes.
+        # Everything in the AUR PKGBUILD's depends + makedepends, so makepkg's dependency check passes.
         run: |
           pacman -Syu --noconfirm --needed git github-cli rust cargo pkgconf librsvg \
             qt6-base qt6-declarative qt6-shadertools qt6-imageformats qt6-svg \
-            kirigami qqc2-desktop-style kimageformats libjpeg-turbo libarchive
+            kirigami qqc2-desktop-style kimageformats libjpeg-turbo libarchive bzip2 hicolor-icon-theme
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -47,23 +50,36 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # pacman versions can't contain '-': 1.2.0-rc.1 -> 1.2.0rc.1 (sorts before 1.2.0, as it should).
-          echo "pkgver=${version//-/}" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
 
-      - name: Build package with makepkg
-        # makepkg refuses to run as root.
+      - name: Point the AUR PKGBUILD at the tag
+        # Downloads the same GitHub archive AUR users get and sets pkgver/sha256sums/.SRCINFO.
+        # makepkg (used for .SRCINFO and the build) refuses to run as root.
+        env:
+          GH_TOKEN: ${{ github.token }} # the archive needs auth while the repo is private
         run: |
-          sed -i "s/^pkgver=.*/pkgver=${{ steps.version.outputs.pkgver }}/; s/^pkgrel=.*/pkgrel=1/" packaging/PKGBUILD
           useradd --create-home builder
           chown -R builder: "$GITHUB_WORKSPACE"
-          su builder -c 'cd packaging && makepkg --noconfirm'
+          su builder -c "packaging/aur/update.sh '$TAG'"
+
+      - name: Build the AUR package
+        # Separate step so the token above isn't in the environment of build scripts.
+        run: |
+          su builder -c 'cd packaging/aur && makepkg --noconfirm'
           mkdir dist
-          cp packaging/*.pkg.tar.zst dist/
+          cp packaging/aur/*.pkg.tar.zst dist/
+          # PKGBUILD + .SRCINFO of both AUR packages, ready to copy into their AUR git repos.
+          # vaimage-git builds from GitHub's main, so it is only checked for a valid .SRCINFO here.
+          su builder -c 'cd packaging/aur-git && makepkg --printsrcinfo > .SRCINFO'
+          mkdir -p aur/vaimage aur/vaimage-git
+          cp packaging/aur/PKGBUILD packaging/aur/.SRCINFO aur/vaimage/
+          cp packaging/aur-git/PKGBUILD packaging/aur-git/.SRCINFO aur/vaimage-git/
+          tar -C aur -czf "dist/vaimage-${{ steps.version.outputs.version }}-aur.tar.gz" vaimage vaimage-git
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
       - name: Inspect package
         run: |
+          cat packaging/aur/PKGBUILD
           pacman -Qip dist/*.pkg.tar.zst
           pacman -Qlp dist/*.pkg.tar.zst
 
@@ -79,3 +95,49 @@ jobs:
           fi
           # --clobber makes re-running the workflow safe.
           gh release upload "$TAG" dist/* --clobber
+
+  aur:
+    name: Push to AUR
+    needs: package
+    if: needs.package.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Kept apart from the build: the AUR key is only visible to this job, which runs no repo code.
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.package.outputs.version }}
+      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Push PKGBUILD and .SRCINFO
+        # vaimage gets every release; vaimage-git only when its PKGBUILD changed (its pkgver comes from git).
+        run: |
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "::notice::AUR_SSH_PRIVATE_KEY secret is not set, so nothing was pushed to the AUR. vaimage-$VERSION-aur.tar.gz on the release has the PKGBUILDs and .SRCINFOs."
+            exit 0
+          fi
+          gh release download "$TAG" --pattern "vaimage-$VERSION-aur.tar.gz"
+          tar -xzf "vaimage-$VERSION-aur.tar.gz"
+
+          install -m700 -d ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
+
+          for pkg in vaimage vaimage-git; do
+            git clone "ssh://aur@aur.archlinux.org/$pkg.git" "aur-$pkg"
+            cp "$pkg/PKGBUILD" "$pkg/.SRCINFO" "aur-$pkg/"
+            git -C "aur-$pkg" add PKGBUILD .SRCINFO
+            if git -C "aur-$pkg" diff --cached --quiet; then
+              echo "$pkg: AUR is up to date"
+              continue
+            fi
+            [ "$pkg" = vaimage ] && msg="Update to $VERSION" || msg="Update PKGBUILD ($TAG)"
+            git -C "aur-$pkg" \
+                -c user.name="${{ vars.AUR_GIT_NAME || github.repository_owner }}" \
+                -c user.email="${{ vars.AUR_GIT_EMAIL || format('{0}@users.noreply.github.com', github.repository_owner) }}" \
+                commit -m "$msg"
+            git -C "aur-$pkg" push origin HEAD:master
+          done
