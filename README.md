@@ -69,6 +69,10 @@ Packages:
 - AUR `vaimage`: tagged releases ([`packaging/aur`](packaging/aur/PKGBUILD)).
 - AUR `vaimage-git`: latest `main` ([`packaging/aur-git`](packaging/aur-git/PKGBUILD)).
 - The `.pkg.tar.zst` on each GitHub release, prebuilt from the `vaimage` PKGBUILD: `sudo pacman -U vaimage-X.Y.Z-1-x86_64.pkg.tar.zst`.
+- Debian 13 and Ubuntu 26.04 LTS: the `.deb` for your release on each GitHub release, e.g.
+  `sudo apt install ./vaimage_X.Y.Z-1~debian13_amd64.deb`. Each one only installs on the release it was built for, because the
+  QML is compiled against that release's exact Qt. Ubuntu 24.04 is too old (no KDE Frameworks 6).
+  Build one yourself on Debian/Ubuntu with [`packaging/deb/build.sh`](packaging/deb/build.sh).
 
 ## Controls
 
@@ -105,11 +109,16 @@ Settings are stored in `~/.config/vaimage/config.toml`.
 - `cargo run --release --manifest-path tools/gen-testdata/Cargo.toml -- /tmp/vaimage-data`: generates a synthetic benchmark set.
 - `tools/bench/compare.py all --data /tmp/vaimage-data`: compares startup, navigation, RAM and VRAM against feh and Gwenview. See [tools/bench/README.md](tools/bench/README.md).
 - Qt logs go to the journal unless `QT_FORCE_STDERR_LOGGING=1` is set.
-- CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` (with the unoptimised `ci` profile) in an Arch container on every PR and push to `main`.
+- CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` (with the unoptimised `ci` profile)
+  in an Arch container on every PR and push to `main`, and checks that the AUR `.SRCINFO` files match their PKGBUILDs.
 - Releasing: bump `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
-  `release.yml` reruns the checks and fails if the tag doesn't match `Cargo.toml`. It then points `packaging/aur/PKGBUILD` at the tag's source archive
-  (`packaging/aur/update.sh`), builds it with `makepkg` and attaches the package, `vaimage-X.Y.Z-aur.tar.gz` (PKGBUILD + .SRCINFO) and `SHA256SUMS`
-  to a GitHub release. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes `vaimage` to the AUR, and `vaimage-git` too when its
+  `release.yml` fails if the tag doesn't match `Cargo.toml` and reruns the checks. Then, in parallel:
+  - Arch: points `packaging/aur/PKGBUILD` at the tag's source archive (`packaging/aur/update.sh`) and builds it with `makepkg`.
+  - Debian 13 and Ubuntu 26.04: `packaging/deb/build.sh` in each distro's container, checked with lintian, then installed into a
+    clean container and opened under Xvfb (`packaging/deb/smoke-test.sh`).
+
+  When all of them pass, it publishes the GitHub release with the packages, `vaimage-X.Y.Z-aur.tar.gz` (PKGBUILDs + .SRCINFOs) and
+  `SHA256SUMS`. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes `vaimage` to the AUR, and `vaimage-git` too when its
   PKGBUILD changed. A `vX.Y.Z-rc.N` tag makes a pre-release and is not pushed to the AUR.
 - AUR setup (once): make the GitHub repo public (AUR users download the source from it), create an AUR account with an SSH key,
   add the private key as the `AUR_SSH_PRIVATE_KEY` Actions secret, and optionally the `AUR_GIT_NAME` / `AUR_GIT_EMAIL` Actions variables

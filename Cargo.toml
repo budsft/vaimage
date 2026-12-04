@@ -19,6 +19,11 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 dirs = "6"
 
+[features]
+# Build libjpeg-turbo 3.x from the copy bundled with turbojpeg-sys and link it statically
+# (needs cmake + nasm). For distros whose libjpeg-turbo is older than 3.0, e.g. the .deb builds.
+vendored-turbojpeg = ["turbojpeg/cmake", "turbojpeg/require-simd"]
+
 [build-dependencies]
 cxx-qt-build = "0.10"
 

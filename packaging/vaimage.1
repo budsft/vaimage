@@ -1,0 +1,66 @@
+.TH VAIMAGE 1 "" "vaimage" "User Commands"
+.SH NAME
+vaimage \- fast, minimal image and archive viewer
+.SH SYNOPSIS
+.B vaimage
+[\fIOPTIONS\fR] [\fIFILE\fR | \fIDIRECTORY\fR | \fIARCHIVE\fR]
+.SH DESCRIPTION
+.B vaimage
+shows an image, or the images in a directory or archive (zip/cbz, rar/cbr, 7z, tar, ...),
+in a frameless window. It decodes ahead in the direction you browse and draws on the GPU,
+so the next image usually appears on the next frame.
+.PP
+Move the pointer to the bottom of the window for the control pane. Press \fBM\fR or right-click
+for the menu and settings. vaimage never modifies files; it only writes its own settings.
+.SH OPTIONS
+.TP
+.BR \-f ", " \-\-fullscreen
+Start in fullscreen.
+.TP
+.BI \-\-bench " N"
+Print timings for the first frame, then for \fIN\fR navigations, and exit.
+.TP
+.BI \-\-bench\-interval " MS"
+Wait \fIMS\fR milliseconds between benchmark navigations (default 0).
+.TP
+.BI \-\-screenshot " PATH \fR[\fIOPS\fR]"
+After the first frame, apply \fIOPS\fR (e.g. \fBfit3,r\fR), save the window to \fIPATH\fR and exit.
+Meant for testing.
+.TP
+.BR \-h ", " \-\-help
+Show a short help.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH KEYS
+.TP
+.RB "Click left / right half, " "\(<- \(->" ", " "PgUp PgDn"
+Previous / next image.
+.TP
+.B Home End
+First / last image.
+.TP
+.BR [ " " ] ", Ctrl+\(<- Ctrl+\(->"
+Previous / next folder or archive.
+.TP
+.BR F ", " F11 ", Enter, middle or double click"
+Toggle fullscreen.
+.TP
+.BR M ", right click"
+Menu and settings.
+.TP
+.B Z
+Cycle the fit mode. \fB0\fR or \fBW\fR goes back to it.
+.SH FILES
+.TP
+.I ~/.config/vaimage/config.toml
+Settings.
+.SH ENVIRONMENT
+.TP
+.B VAIMAGE_KEEP_EGL_VENDORS=1
+Don't restrict libglvnd to NVIDIA's EGL vendor on NVIDIA-only systems.
+.TP
+.B QT_FORCE_STDERR_LOGGING=1
+Send Qt's log to stderr instead of the journal.
+.SH SEE ALSO
+https://github.com/budsft/vaimage

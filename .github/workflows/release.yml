@@ -13,31 +13,20 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-jobs:
-  checks:
-    uses: ./.github/workflows/ci.yml
+env:
+  TAG: ${{ github.ref_name }}
 
-  package:
-    name: Build Arch package & publish release
-    needs: checks
+# meta + checks -> arch, deb (matrix) -> deb-smoke (matrix) -> publish -> aur
+# Packages are passed between jobs as workflow artifacts; only `publish` can write the release.
+jobs:
+  meta:
+    name: Check tag
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
-    timeout-minutes: 45
-    permissions:
-      contents: write # create the GitHub release and upload assets
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
-    env:
-      TAG: ${{ github.ref_name }}
     steps:
-      - name: Install dependencies
-        # Everything in the AUR PKGBUILD's depends + makedepends, so makepkg's dependency check passes.
-        run: |
-          pacman -Syu --noconfirm --needed git github-cli rust cargo pkgconf librsvg \
-            qt6-base qt6-declarative qt6-shadertools qt6-imageformats qt6-svg \
-            kirigami qqc2-desktop-style kimageformats libjpeg-turbo libarchive bzip2 hicolor-icon-theme
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the tag matches Cargo.toml
@@ -51,6 +40,27 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  arch:
+    name: Arch package
+    needs: [meta, checks]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - name: Install dependencies
+        # Everything in the AUR PKGBUILD's depends + makedepends, so makepkg's dependency check passes.
+        run: |
+          pacman -Syu --noconfirm --needed git rust cargo pkgconf librsvg \
+            qt6-base qt6-declarative qt6-shadertools qt6-imageformats qt6-svg \
+            kirigami qqc2-desktop-style kimageformats libjpeg-turbo libarchive bzip2 hicolor-icon-theme
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Point the AUR PKGBUILD at the tag
         # Downloads the same GitHub archive AUR users get and sets pkgver/sha256sums/.SRCINFO.
@@ -74,8 +84,7 @@ jobs:
           mkdir -p aur/vaimage aur/vaimage-git
           cp packaging/aur/PKGBUILD packaging/aur/.SRCINFO aur/vaimage/
           cp packaging/aur-git/PKGBUILD packaging/aur-git/.SRCINFO aur/vaimage-git/
-          tar -C aur -czf "dist/vaimage-${{ steps.version.outputs.version }}-aur.tar.gz" vaimage vaimage-git
-          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          tar -C aur -czf "dist/vaimage-$VERSION-aur.tar.gz" vaimage vaimage-git
 
       - name: Inspect package
         run: |
@@ -83,29 +92,132 @@ jobs:
           pacman -Qip dist/*.pkg.tar.zst
           pacman -Qlp dist/*.pkg.tar.zst
 
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-arch
+          path: dist/
+          if-no-files-found: error
+
+  deb:
+    name: .deb (${{ matrix.name }})
+    needs: [meta, checks]
+    # One package per release: the QML is compiled ahead of time against that release's exact Qt.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: debian13, image: "debian:trixie" }
+          - { name: ubuntu26.04, image: "ubuntu:26.04" }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install build dependencies
         run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            build-essential pkg-config curl ca-certificates git dpkg-dev lintian librsvg2-bin cmake nasm \
+            qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools qt6-shader-baker \
+            libturbojpeg0-dev libarchive-dev
+
+      - name: Install Rust
+        # The distros' rustc is older than the crates need; the .deb doesn't depend on Rust.
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build .deb
+        run: |
+          rustc --version
+          packaging/deb/build.sh dist
+
+      - name: Inspect & lintian
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+          lintian --fail-on error --tag-display-limit 0 dist/*.deb
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-deb-${{ matrix.name }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  deb-smoke:
+    name: .deb smoke test (${{ matrix.name }})
+    needs: deb
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: debian13, image: "debian:trixie" }
+          - { name: ubuntu26.04, image: "ubuntu:26.04" }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pkg-deb-${{ matrix.name }}
+          path: dist
+
+      - name: Install into a clean system and open the window
+        run: packaging/deb/smoke-test.sh dist/*.deb shot.png
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: smoke-screenshot-${{ matrix.name }}
+          path: shot.png
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish GitHub release
+    needs: [meta, arch, deb, deb-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the GitHub release and upload assets
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pkg-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create release and upload packages
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            flags=(--verify-tag --generate-notes --title "vaimage ${{ steps.version.outputs.version }}")
-            [ "${{ steps.version.outputs.prerelease }}" = true ] && flags+=(--prerelease)
+            flags=(--verify-tag --generate-notes --title "vaimage $VERSION")
+            [ "$PRERELEASE" = true ] && flags+=(--prerelease)
             gh release create "$TAG" "${flags[@]}"
           fi
           # --clobber makes re-running the workflow safe.
-          gh release upload "$TAG" dist/* --clobber
+          gh release upload "$TAG" * --clobber
 
   aur:
     name: Push to AUR
-    needs: package
-    if: needs.package.outputs.prerelease == 'false'
+    needs: [meta, publish]
+    if: needs.meta.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Kept apart from the build: the AUR key is only visible to this job, which runs no repo code.
     env:
-      TAG: ${{ github.ref_name }}
-      VERSION: ${{ needs.package.outputs.version }}
+      VERSION: ${{ needs.meta.outputs.version }}
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
