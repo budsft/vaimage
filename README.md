@@ -62,7 +62,8 @@ cargo build --release
 ./target/release/vaimage -f ~/Pictures/            # start fullscreen
 ```
 
-Package: `cd packaging && makepkg -si` (installs the binary, the `.desktop` file and the app icon).
+Package: `cd packaging && makepkg -si` builds `vaimage-git` from your checkout (installs the binary, the `.desktop` file and the app icon).
+Releases: the AUR package `vaimage` (source in [`packaging/aur`](packaging/aur/PKGBUILD)), or the `.pkg.tar.zst` on the GitHub release (`sudo pacman -U …`).
 
 ## Controls
 
@@ -101,8 +102,14 @@ Settings are stored in `~/.config/vaimage/config.toml`.
 - Qt logs go to the journal unless `QT_FORCE_STDERR_LOGGING=1` is set.
 - CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` (with the unoptimised `ci` profile) in an Arch container on every PR and push to `main`.
 - Releasing: bump `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
-  `release.yml` reruns the checks, fails if the tag doesn't match `Cargo.toml`, builds the package with `makepkg` and attaches it plus `SHA256SUMS` to a GitHub release.
-  A `vX.Y.Z-rc.N` tag makes a pre-release.
+  `release.yml` reruns the checks and fails if the tag doesn't match `Cargo.toml`. It then points `packaging/aur/PKGBUILD` at the tag's source archive
+  (`packaging/aur/update.sh`), builds it with `makepkg` and attaches the package, `vaimage-X.Y.Z-aur.tar.gz` (PKGBUILD + .SRCINFO) and `SHA256SUMS`
+  to a GitHub release. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes the PKGBUILD to the AUR. A `vX.Y.Z-rc.N` tag makes a
+  pre-release and is not pushed to the AUR.
+- AUR setup (once): make the GitHub repo public (AUR users download the source from it), create an AUR account with an SSH key,
+  add the private key as the `AUR_SSH_PRIVATE_KEY` Actions secret, and optionally the `AUR_GIT_NAME` / `AUR_GIT_EMAIL` Actions variables
+  for the AUR commit author. Then re-run the latest release workflow, or push by hand:
+  `git clone ssh://aur@aur.archlinux.org/vaimage.git` and copy in `packaging/aur/PKGBUILD` and `.SRCINFO`.
 
 ## Layout
 
