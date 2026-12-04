@@ -108,6 +108,7 @@ Window {
                 const op = ops[i++];
                 if (op === "menu") toggleMenu();
                 else if (op === "pane") Settings.paneAlwaysVisible = true;
+                else if (op === "chrome") chromeLoader.item.forced = true;
                 else if (op === "next") viewer.next();
                 else if (op === "fs") showFullScreen();
                 else if (op.startsWith("zoom")) canvas.setZoomPercentAt(parseFloat(op.slice(4)), width / 2, height / 2);
@@ -508,7 +509,8 @@ Window {
         id: osdItem
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 24
+        // Below the drag handle.
+        anchors.topMargin: 64
     }
 
     // The pane and the menu are loaded by URL, not referenced as types: a type
@@ -527,8 +529,16 @@ Window {
         Timer {
             running: true
             interval: 350
-            onTriggered: paneLoader.setSource("FloatingPane.qml", { imageViewer: viewer, imageCanvas: canvas, appWindow: win })
+            onTriggered: {
+                paneLoader.setSource("FloatingPane.qml", { imageViewer: viewer, imageCanvas: canvas, appWindow: win });
+                chromeLoader.setSource("WindowChrome.qml", { appWindow: win, pointer: mouse });
+            }
         }
+    }
+
+    Loader {
+        id: chromeLoader
+        anchors.fill: parent
     }
 
     Loader {
