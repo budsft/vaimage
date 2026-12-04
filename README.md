@@ -79,7 +79,9 @@ Package: `cd packaging && makepkg -si` (installs the binary, the `.desktop` file
 | 0 / W | Back to fit mode |
 | 1 / 2 | 100% / 200% |
 | + / −, Ctrl+wheel | Zoom (around the cursor) |
-| Drag | Pan when zoomed, otherwise move the window. Window edges resize. |
+| Drag | Pan the image when it is larger than the window. Window edges resize. |
+| Top middle handle | Drag to move the window; double click toggles fullscreen |
+| Top right × | Quit |
 | R / Shift+R / L, H / V | Rotate, flip |
 | Ctrl+O / Ctrl+Shift+O | Open file / folder |
 | Ctrl+C / Ctrl+Shift+C | Copy image / path |

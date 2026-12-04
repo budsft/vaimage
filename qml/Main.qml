@@ -216,8 +216,8 @@ Window {
                 return Qt.SizeHorCursor;
             if (e & (Qt.TopEdge | Qt.BottomEdge))
                 return Qt.SizeVerCursor;
-            if (pressed && moved && canvas.pannable)
-                return Qt.ClosedHandCursor;
+            if (canvas.pannable)
+                return pressed && moved ? Qt.ClosedHandCursor : Qt.OpenHandCursor;
             return Qt.ArrowCursor;
         }
 
@@ -249,15 +249,12 @@ Window {
             activity();
             if (!(m.buttons & Qt.LeftButton) || resizing)
                 return;
+            // Dragging moves the image, never the window: that is the drag
+            // handle's job (WindowChrome.qml).
             if (!moved) {
                 if (Math.hypot(m.x - pressPos.x, m.y - pressPos.y) < 6)
                     return;
                 moved = true;
-                if (!canvas.pannable) {
-                    if (!win.fullscreen && !win.maximized)
-                        win.startSystemMove();
-                    return;
-                }
             }
             if (canvas.pannable)
                 canvas.panBy(m.x - lastPos.x, m.y - lastPos.y);
