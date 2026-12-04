@@ -313,7 +313,7 @@ Window {
     Timer {
         id: hideCursorTimer
         interval: 1500
-        onTriggered: if (win.fullscreen && !(paneLoader.item && paneLoader.item.hovered)) win.cursorHidden = true
+        onTriggered: if (win.fullscreen && !(paneLoader.item && paneLoader.item.hovered) && !(chromeLoader.item && chromeLoader.item.hovered)) win.cursorHidden = true
     }
     onVisibilityChanged: {
         cursorHidden = false;
