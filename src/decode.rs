@@ -24,18 +24,17 @@ pub enum Kind {
 }
 
 const RAW_EXTS: &[&str] = &[
-    "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf", "pef", "srw", "x3f",
-    "3fr", "erf", "kdc", "mos", "mrw", "iiq", "rwl",
+    "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf", "pef", "srw", "x3f", "3fr", "erf",
+    "kdc", "mos", "mrw", "iiq", "rwl",
 ];
 
 /// Extensions we consider images when listing directories / archives.
 pub const IMAGE_EXTS: &[&str] = &[
-    "jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp", "bmp", "dib", "tif", "tiff", "ico", "qoi",
-    "tga", "pbm", "pgm", "ppm", "pnm", "pam", "hdr", "jxl", "avif", "avifs", "heic", "heif", "svg",
-    "svgz", "psd", "psb", "kra", "ora", "exr", "xcf", "pcx", "ras", "sgi", "rgb", "rgba", "bw", "jp2",
-    "j2k", "dds", "pic", "pfm", "xpm", "xbm", "cur", "ani", "jxr", "wbmp", "cr2", "cr3", "nef", "nrw",
-    "arw", "srf", "sr2", "dng", "orf", "rw2", "raf", "pef", "srw", "x3f", "3fr", "erf", "kdc", "mos",
-    "mrw", "iiq", "rwl",
+    "jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp", "bmp", "dib", "tif", "tiff", "ico", "qoi", "tga",
+    "pbm", "pgm", "ppm", "pnm", "pam", "hdr", "jxl", "avif", "avifs", "heic", "heif", "svg", "svgz", "psd", "psb",
+    "kra", "ora", "exr", "xcf", "pcx", "ras", "sgi", "rgb", "rgba", "bw", "jp2", "j2k", "dds", "pic", "pfm", "xpm",
+    "xbm", "cur", "ani", "jxr", "wbmp", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf",
+    "pef", "srw", "x3f", "3fr", "erf", "kdc", "mos", "mrw", "iiq", "rwl",
 ];
 
 pub fn ext_of(name: &str) -> String {
@@ -234,7 +233,7 @@ fn decode_crate(data: &[u8], fmt: image::ImageFormat) -> Result<Frame, String> {
 }
 
 pub(crate) fn premultiply(px: &mut [u8]) {
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         let a = p[3] as u16;
         if a != 255 {
             p[0] = ((p[0] as u16 * a + 127) / 255) as u8;

@@ -89,7 +89,11 @@ impl Reader {
 
     fn error(&self) -> io::Error {
         let s = unsafe { archive_error_string(self.a) };
-        let msg = if s.is_null() { "archive error".into() } else { unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned() };
+        let msg = if s.is_null() {
+            "archive error".into()
+        } else {
+            unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned()
+        };
         io::Error::other(msg)
     }
 
@@ -192,7 +196,7 @@ impl ArchiveSource {
     /// image bytes in archive order. Compressed tar streams can only be
     /// listed by decompressing them, so that single pass keeps the bytes;
     /// `on_first` then gets the first image early if the archive looks sorted.
-    pub fn open(path: &Path, on_first: Option<&mut dyn FnMut(&str, &[u8])>) -> io::Result<Self> {
+    pub fn open(path: &Path, on_first: Option<super::OnFirst<'_>>) -> io::Result<Self> {
         let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= PRELOAD_MAX_ARCHIVE);
         let stream = STREAM_EXTS.contains(&crate::decode::ext_of(&path.to_string_lossy()).as_str());
         let preload = Arc::new(Preload::default());
@@ -233,7 +237,7 @@ impl ArchiveSource {
         path: &Path,
         keep: bool,
         preload: &Preload,
-        mut on_first: Option<&mut dyn FnMut(&str, &[u8])>,
+        mut on_first: Option<super::OnFirst<'_>>,
     ) -> io::Result<Vec<(usize, String)>> {
         let mut r = Reader::open(path)?;
         let mut raw: Vec<(usize, String)> = Vec::new();
@@ -270,7 +274,7 @@ impl ArchiveSource {
     fn report_if_sorted(
         raw: &[(usize, String)],
         first: &mut Option<Vec<u8>>,
-        on_first: &mut Option<&mut dyn FnMut(&str, &[u8])>,
+        on_first: &mut Option<super::OnFirst<'_>>,
     ) {
         let sorted = raw.windows(2).all(|w| crate::natsort::natural_cmp(&w[0].1, &w[1].1).is_le());
         if let (true, Some(cb), Some(data)) = (sorted, on_first.take(), first.take()) {
@@ -287,7 +291,12 @@ impl ArchiveSource {
             let mut r = Reader::open(&path)?;
             while let Some((regular, name, size)) = r.next_header()? {
                 let idx = r.next - 1;
-                let data = if wanted(regular, &name) { Some(r.read_data(size)?) } else { r.skip(); None };
+                let data = if wanted(regular, &name) {
+                    Some(r.read_data(size)?)
+                } else {
+                    r.skip();
+                    None
+                };
                 let mut st = p.st.lock().unwrap();
                 if st.stop {
                     break;

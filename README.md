@@ -99,6 +99,10 @@ Settings are stored in `~/.config/vaimage/config.toml`.
 - `cargo run --release --manifest-path tools/gen-testdata/Cargo.toml -- /tmp/vaimage-data`: generates a synthetic benchmark set.
 - `tools/bench/compare.py all --data /tmp/vaimage-data`: compares startup, navigation, RAM and VRAM against feh and Gwenview. See [tools/bench/README.md](tools/bench/README.md).
 - Qt logs go to the journal unless `QT_FORCE_STDERR_LOGGING=1` is set.
+- CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` in an Arch container on every PR and push to `main`.
+- Releasing: bump `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+  `release.yml` reruns the checks, fails if the tag doesn't match `Cargo.toml`, builds the package with `makepkg` and attaches it plus `SHA256SUMS` to a GitHub release.
+  A `vX.Y.Z-rc.N` tag makes a pre-release.
 
 ## Layout
 

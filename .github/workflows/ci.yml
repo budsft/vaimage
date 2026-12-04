@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call: # reused by release.yml so a tag is only released after the checks pass
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per PR/branch; a newer push cancels the older run (never on main, so every main commit gets a result).
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Unit tests never open a window; keep Qt from looking for a display anyway.
+  QT_QPA_PLATFORM: offscreen
+
+jobs:
+  checks:
+    name: fmt · clippy · test
+    runs-on: ubuntu-latest
+    # vaimage targets Arch: build against Arch's Qt 6 / KDE Frameworks, same as the PKGBUILD.
+    container: archlinux:base-devel
+    timeout-minutes: 30
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git rust pkgconf \
+            qt6-base qt6-declarative qt6-shadertools libjpeg-turbo libarchive
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main writes the cache; PRs restore main's cache and don't evict it with their own.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Toolchain
+        run: rustc --version && cargo --version && cargo clippy --version && qmake6 --version
+
+      - name: rustfmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test --locked
