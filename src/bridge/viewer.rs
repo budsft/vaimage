@@ -416,25 +416,23 @@ impl qobject::Viewer {
         let mut hook = (!from_end).then(|| self.first_image_hook(token));
         let thread = self.qt_thread();
         let sort = SortKey::from_index(self.sort_mode);
-        std::thread::spawn(move || match source::open_container_with(
-            &path,
-            sort,
-            hook.as_mut().map(|h| h as &mut dyn FnMut(&str, &[u8])),
-        ) {
-            Ok(src) => {
-                let idx = if from_end { src.len() as i64 - 1 } else { 0 };
-                let _ = thread.queue(move |mut v| {
-                    v.as_mut().inner_mut().installed_token = token;
-                    v.install_source(src, idx)
-                });
-            }
-            Err(e) => {
-                let msg = format!("{}: {e}", path.display());
-                let _ = thread.queue(move |mut v| {
-                    v.as_mut().inner_mut().switching = false;
-                    v.as_mut().set_loading(false);
-                    v.as_mut().set_error_text(qs(&msg));
-                });
+        std::thread::spawn(move || {
+            match source::open_container_with(&path, sort, hook.as_mut().map(|h| h as &mut dyn FnMut(&str, &[u8]))) {
+                Ok(src) => {
+                    let idx = if from_end { src.len() as i64 - 1 } else { 0 };
+                    let _ = thread.queue(move |mut v| {
+                        v.as_mut().inner_mut().installed_token = token;
+                        v.install_source(src, idx)
+                    });
+                }
+                Err(e) => {
+                    let msg = format!("{}: {e}", path.display());
+                    let _ = thread.queue(move |mut v| {
+                        v.as_mut().inner_mut().switching = false;
+                        v.as_mut().set_loading(false);
+                        v.as_mut().set_error_text(qs(&msg));
+                    });
+                }
             }
         });
     }
@@ -578,7 +576,8 @@ impl qobject::Viewer {
 
     fn display(mut self: Pin<&mut Self>, sid: u64, idx: usize, f: Arc<Frame>, force_new: bool) {
         let new_image = force_new || !matches!(&self.inner().shown, Some((s, i, _)) if *s == sid && *i == idx);
-        let (w, h) = if (5..=8).contains(&f.orientation) { (f.src_height, f.src_width) } else { (f.src_width, f.src_height) };
+        let (w, h) =
+            if (5..=8).contains(&f.orientation) { (f.src_height, f.src_width) } else { (f.src_width, f.src_height) };
         self.as_mut().inner_mut().shown = Some((sid, idx, f.clone()));
         let tiles = if f.levels.is_empty() { 0 } else { frame::publish(f.clone()) };
         let id = frame::publish(f.display_frame());
@@ -919,7 +918,11 @@ impl qobject::Viewer {
         // Wall-clock stamp so external tools can line frames up with their own clocks.
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         if !first_done {
-            println!("bench: first frame {:.1} ms after exec (decode {:.1} ms) [{name}] @{unix:.6}", startup::elapsed_ms(), self.decode_ms);
+            println!(
+                "bench: first frame {:.1} ms after exec (decode {:.1} ms) [{name}] @{unix:.6}",
+                startup::elapsed_ms(),
+                self.decode_ms
+            );
             self.as_mut().inner_mut().bench_first_done = true;
         } else {
             println!("bench: next -> presented {:.1} ms (decode {:.1} ms) [{name}] @{unix:.6}", t, self.decode_ms);

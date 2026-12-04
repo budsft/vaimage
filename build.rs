@@ -48,28 +48,21 @@ fn main() {
     )
     .unwrap();
 
-    let builder = CxxQtBuilder::new_qml_module(
-        QmlModule::new("Vaimage").qml_files([
-            "qml/Main.qml",
-            "qml/FloatingPane.qml",
-            "qml/PaneButton.qml",
-            "qml/Osd.qml",
-            "qml/SettingsOverlay.qml",
-            "qml/OpenDialog.qml",
-            "qml/WindowChrome.qml",
-        ]),
-    )
+    let builder = CxxQtBuilder::new_qml_module(QmlModule::new("Vaimage").qml_files([
+        "qml/Main.qml",
+        "qml/FloatingPane.qml",
+        "qml/PaneButton.qml",
+        "qml/Osd.qml",
+        "qml/SettingsOverlay.qml",
+        "qml/OpenDialog.qml",
+        "qml/WindowChrome.qml",
+    ]))
     // Icon shown in the drag handle.
     .qrc_resources(["packaging/icons/vaimage-small.svg"])
     .qt_module("Gui")
     .qt_module("Quick")
     .files(["src/bridge/viewer.rs", "src/bridge/settings.rs", "src/bridge/ffi.rs"])
-    .cpp_files([
-        "cpp/imagecanvas.h",
-        "cpp/imagecanvas.cpp",
-        "cpp/helpers.h",
-        "cpp/helpers.cpp",
-    ])
+    .cpp_files(["cpp/imagecanvas.h", "cpp/imagecanvas.cpp", "cpp/helpers.h", "cpp/helpers.cpp"])
     .qrc(&qrc_path);
 
     let builder = unsafe {

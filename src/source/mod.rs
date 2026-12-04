@@ -26,8 +26,8 @@ pub trait Source: Send + Sync {
 }
 
 pub const ARCHIVE_EXTS: &[&str] = &[
-    "zip", "cbz", "rar", "cbr", "7z", "cb7", "tar", "cbt", "tgz", "tbz2", "txz", "tzst", "gz", "bz2",
-    "xz", "zst", "lzh", "lha", "iso",
+    "zip", "cbz", "rar", "cbr", "7z", "cb7", "tar", "cbt", "tgz", "tbz2", "txz", "tzst", "gz", "bz2", "xz", "zst",
+    "lzh", "lha", "iso",
 ];
 const ZIP_EXTS: &[&str] = &["zip", "cbz"];
 
@@ -41,22 +41,20 @@ pub fn open_container(path: &Path, sort: SortKey) -> io::Result<Arc<dyn Source>>
     open_container_with(path, sort, None)
 }
 
+/// Callback that receives the first image's name and bytes while an archive is still being listed.
+pub type OnFirst<'a> = &'a mut dyn FnMut(&str, &[u8]);
+
 /// Like `open_container`; for archives that must be listed sequentially,
 /// `on_first` gets the first image's name and bytes as soon as they are read.
-pub fn open_container_with(
-    path: &Path,
-    sort: SortKey,
-    on_first: Option<&mut dyn FnMut(&str, &[u8])>,
-) -> io::Result<Arc<dyn Source>> {
+pub fn open_container_with(path: &Path, sort: SortKey, on_first: Option<OnFirst<'_>>) -> io::Result<Arc<dyn Source>> {
     if path.is_dir() {
         return Ok(Arc::new(FsSource::list(path, sort)?));
     }
     let ext = crate::decode::ext_of(&path.to_string_lossy());
     if ZIP_EXTS.contains(&ext.as_str()) {
-        match zip::ZipSource::open(path) {
-            Ok(s) => return Ok(Arc::new(s)),
-            // Some ".cbz" files are actually rar/7z; let libarchive try.
-            Err(_) => {}
+        // Some ".cbz" files are actually rar/7z; if zip fails, let libarchive try.
+        if let Ok(s) = zip::ZipSource::open(path) {
+            return Ok(Arc::new(s));
         }
     }
     Ok(Arc::new(archive::ArchiveSource::open(path, on_first)?))

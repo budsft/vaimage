@@ -44,10 +44,9 @@ pub fn prefer_nvidia_egl() {
         return;
     }
     let Ok(nodes) = std::fs::read_dir("/sys/class/drm") else { return };
-    let mut drivers = nodes
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
-        .map(|e| std::fs::read_link(e.path().join("device/driver")).ok().and_then(|p| p.file_name().map(|n| n.to_owned())));
+    let mut drivers = nodes.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("renderD")).map(|e| {
+        std::fs::read_link(e.path().join("device/driver")).ok().and_then(|p| p.file_name().map(|n| n.to_owned()))
+    });
     let mut any = false;
     if !drivers.all(|d| {
         any = true;
@@ -94,11 +93,7 @@ pub fn begin(
 ) {
     let Some(path) = path else { return };
     let path = std::fs::canonicalize(&path).unwrap_or(path);
-    let target = if path.is_dir() || is_archive_path(&path) {
-        Target::Container(path)
-    } else {
-        Target::File(path)
-    };
+    let target = if path.is_dir() || is_archive_path(&path) { Target::Container(path) } else { Target::File(path) };
     let early = match &target {
         Target::File(p) => {
             let (tx, rx) = mpsc::channel();
