@@ -70,6 +70,10 @@ pub fn prefer_nvidia_egl() {
 
 pub type EarlyResult = (Result<Arc<Frame>, String>, f64);
 
+/// Early-decode "error" for files that can only be decoded once Qt is up;
+/// the regular loader picks them up then.
+pub const DEFERRED: &str = "deferred until Qt is up";
+
 pub struct Startup {
     pub target: Target,
     pub early: Option<mpsc::Receiver<EarlyResult>>,
@@ -106,7 +110,12 @@ pub fn begin(
                     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let res = std::fs::read(&p)
                         .map_err(|e| e.to_string())
-                        .and_then(|d| crate::decode::decode(&d, &name, Some(screen)))
+                        .and_then(|d| {
+                            if crate::decode::needs_qt_app(&d, &name) {
+                                return Err(DEFERRED.into());
+                            }
+                            crate::decode::decode(&d, &name, Some(screen))
+                        })
                         .map(Arc::new);
                     let _ = tx.send((res, t0.elapsed().as_secs_f64() * 1000.0));
                 })
