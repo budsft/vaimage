@@ -62,8 +62,13 @@ cargo build --release
 ./target/release/vaimage -f ~/Pictures/            # start fullscreen
 ```
 
-Package: `cd packaging && makepkg -si` builds `vaimage-git` from your checkout (installs the binary, the `.desktop` file and the app icon).
-Releases: the AUR package `vaimage` (source in [`packaging/aur`](packaging/aur/PKGBUILD)), or the `.pkg.tar.zst` on the GitHub release (`sudo pacman -U …`).
+Package: `cd packaging && makepkg -si` builds `vaimage-git` from your checkout, uncommitted changes included, versioned from git
+like `0.1.0.r5.g414644a` (installs the binary, the `.desktop` file and the app icon).
+
+Packages:
+- AUR `vaimage`: tagged releases ([`packaging/aur`](packaging/aur/PKGBUILD)).
+- AUR `vaimage-git`: latest `main` ([`packaging/aur-git`](packaging/aur-git/PKGBUILD)).
+- The `.pkg.tar.zst` on each GitHub release, prebuilt from the `vaimage` PKGBUILD: `sudo pacman -U vaimage-X.Y.Z-1-x86_64.pkg.tar.zst`.
 
 ## Controls
 
@@ -104,12 +109,13 @@ Settings are stored in `~/.config/vaimage/config.toml`.
 - Releasing: bump `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
   `release.yml` reruns the checks and fails if the tag doesn't match `Cargo.toml`. It then points `packaging/aur/PKGBUILD` at the tag's source archive
   (`packaging/aur/update.sh`), builds it with `makepkg` and attaches the package, `vaimage-X.Y.Z-aur.tar.gz` (PKGBUILD + .SRCINFO) and `SHA256SUMS`
-  to a GitHub release. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes the PKGBUILD to the AUR. A `vX.Y.Z-rc.N` tag makes a
-  pre-release and is not pushed to the AUR.
+  to a GitHub release. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes `vaimage` to the AUR, and `vaimage-git` too when its
+  PKGBUILD changed. A `vX.Y.Z-rc.N` tag makes a pre-release and is not pushed to the AUR.
 - AUR setup (once): make the GitHub repo public (AUR users download the source from it), create an AUR account with an SSH key,
   add the private key as the `AUR_SSH_PRIVATE_KEY` Actions secret, and optionally the `AUR_GIT_NAME` / `AUR_GIT_EMAIL` Actions variables
   for the AUR commit author. Then re-run the latest release workflow, or push by hand:
-  `git clone ssh://aur@aur.archlinux.org/vaimage.git` and copy in `packaging/aur/PKGBUILD` and `.SRCINFO`.
+  `git clone ssh://aur@aur.archlinux.org/vaimage.git` and copy in `packaging/aur/PKGBUILD` and `.SRCINFO` (same for `vaimage-git` from `packaging/aur-git`).
+  After editing `packaging/aur-git/PKGBUILD`, regenerate its `.SRCINFO`: `cd packaging/aur-git && makepkg --printsrcinfo > .SRCINFO`.
 
 ## Layout
 

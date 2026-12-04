@@ -68,9 +68,13 @@ jobs:
           su builder -c 'cd packaging/aur && makepkg --noconfirm'
           mkdir dist
           cp packaging/aur/*.pkg.tar.zst dist/
-          # PKGBUILD + .SRCINFO, ready to copy into the AUR git repo.
-          mkdir -p aur/vaimage && cp packaging/aur/PKGBUILD packaging/aur/.SRCINFO aur/vaimage/
-          tar -C aur -czf "dist/vaimage-${{ steps.version.outputs.version }}-aur.tar.gz" vaimage
+          # PKGBUILD + .SRCINFO of both AUR packages, ready to copy into their AUR git repos.
+          # vaimage-git builds from GitHub's main, so it is only checked for a valid .SRCINFO here.
+          su builder -c 'cd packaging/aur-git && makepkg --printsrcinfo > .SRCINFO'
+          mkdir -p aur/vaimage aur/vaimage-git
+          cp packaging/aur/PKGBUILD packaging/aur/.SRCINFO aur/vaimage/
+          cp packaging/aur-git/PKGBUILD packaging/aur-git/.SRCINFO aur/vaimage-git/
+          tar -C aur -czf "dist/vaimage-${{ steps.version.outputs.version }}-aur.tar.gz" vaimage vaimage-git
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
       - name: Inspect package
@@ -107,9 +111,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Push PKGBUILD and .SRCINFO
+        # vaimage gets every release; vaimage-git only when its PKGBUILD changed (its pkgver comes from git).
         run: |
           if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
-            echo "::notice::AUR_SSH_PRIVATE_KEY secret is not set, so nothing was pushed to the AUR. vaimage-$VERSION-aur.tar.gz on the release has the PKGBUILD and .SRCINFO."
+            echo "::notice::AUR_SSH_PRIVATE_KEY secret is not set, so nothing was pushed to the AUR. vaimage-$VERSION-aur.tar.gz on the release has the PKGBUILDs and .SRCINFOs."
             exit 0
           fi
           gh release download "$TAG" --pattern "vaimage-$VERSION-aur.tar.gz"
@@ -121,15 +126,18 @@ jobs:
           ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
 
-          git clone ssh://aur@aur.archlinux.org/vaimage.git aur-repo
-          cp vaimage/PKGBUILD vaimage/.SRCINFO aur-repo/
-          cd aur-repo
-          git add PKGBUILD .SRCINFO
-          if git diff --cached --quiet; then
-            echo "AUR already has $VERSION"
-            exit 0
-          fi
-          git -c user.name="${{ vars.AUR_GIT_NAME || github.repository_owner }}" \
-              -c user.email="${{ vars.AUR_GIT_EMAIL || format('{0}@users.noreply.github.com', github.repository_owner) }}" \
-              commit -m "Update to $VERSION"
-          git push origin HEAD:master
+          for pkg in vaimage vaimage-git; do
+            git clone "ssh://aur@aur.archlinux.org/$pkg.git" "aur-$pkg"
+            cp "$pkg/PKGBUILD" "$pkg/.SRCINFO" "aur-$pkg/"
+            git -C "aur-$pkg" add PKGBUILD .SRCINFO
+            if git -C "aur-$pkg" diff --cached --quiet; then
+              echo "$pkg: AUR is up to date"
+              continue
+            fi
+            [ "$pkg" = vaimage ] && msg="Update to $VERSION" || msg="Update PKGBUILD ($TAG)"
+            git -C "aur-$pkg" \
+                -c user.name="${{ vars.AUR_GIT_NAME || github.repository_owner }}" \
+                -c user.email="${{ vars.AUR_GIT_EMAIL || format('{0}@users.noreply.github.com', github.repository_owner) }}" \
+                commit -m "$msg"
+            git -C "aur-$pkg" push origin HEAD:master
+          done
