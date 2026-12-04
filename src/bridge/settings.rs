@@ -21,7 +21,7 @@ pub mod qobject {
         #[qproperty(f64, corner_radius)]
         #[qproperty(bool, checkerboard)]
         #[qproperty(bool, pixelated_zoom)]
-        #[qproperty(bool, wheel_navigates)]
+        #[qproperty(i32, wheel_action)]
         #[qproperty(bool, click_navigation)]
         #[qproperty(bool, double_click_fullscreen)]
         #[qproperty(i32, prefetch_ahead)]
@@ -70,7 +70,7 @@ pub struct SettingsRust {
     corner_radius: f64,
     checkerboard: bool,
     pixelated_zoom: bool,
-    wheel_navigates: bool,
+    wheel_action: i32,
     click_navigation: bool,
     double_click_fullscreen: bool,
     prefetch_ahead: i32,
@@ -103,7 +103,7 @@ impl From<&Config> for SettingsRust {
             corner_radius: c.corner_radius,
             checkerboard: c.checkerboard,
             pixelated_zoom: c.pixelated_zoom,
-            wheel_navigates: c.wheel_navigates,
+            wheel_action: c.wheel_action,
             click_navigation: c.click_navigation,
             double_click_fullscreen: c.double_click_fullscreen,
             prefetch_ahead: c.prefetch_ahead,
@@ -134,7 +134,7 @@ impl SettingsRust {
             corner_radius: self.corner_radius,
             checkerboard: self.checkerboard,
             pixelated_zoom: self.pixelated_zoom,
-            wheel_navigates: self.wheel_navigates,
+            wheel_action: self.wheel_action,
             click_navigation: self.click_navigation,
             double_click_fullscreen: self.double_click_fullscreen,
             prefetch_ahead: self.prefetch_ahead,
@@ -184,7 +184,7 @@ impl qobject::Settings {
         self.as_mut().set_corner_radius(r.corner_radius);
         self.as_mut().set_checkerboard(r.checkerboard);
         self.as_mut().set_pixelated_zoom(r.pixelated_zoom);
-        self.as_mut().set_wheel_navigates(r.wheel_navigates);
+        self.as_mut().set_wheel_action(r.wheel_action);
         self.as_mut().set_click_navigation(r.click_navigation);
         self.as_mut().set_double_click_fullscreen(r.double_click_fullscreen);
         self.as_mut().set_prefetch_ahead(r.prefetch_ahead);
