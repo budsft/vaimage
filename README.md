@@ -69,7 +69,8 @@ Package: `cd packaging && makepkg -si` (installs the binary, the `.desktop` file
 | Input | Action |
 |---|---|
 | Click left / right half | Previous / next |
-| → ← PgDn PgUp, mouse wheel | Next / previous (a pannable image scrolls first) |
+| → ← PgDn PgUp | Next / previous |
+| Mouse wheel, Shift+wheel | Scroll the image up / down, left / right (menu: can change image or zoom instead) |
 | Space / Shift+Space | Scroll a page, then next / previous |
 | Home / End | First / last |
 | `]` `[`, Ctrl+→ ← | Next / previous folder or archive |

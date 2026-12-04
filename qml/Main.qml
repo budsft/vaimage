@@ -302,8 +302,25 @@ Window {
         onWheel: w => {
             activity();
             const dy = w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x;
-            if ((w.modifiers & Qt.ControlModifier) || !Settings.wheelNavigates) {
+            if ((w.modifiers & Qt.ControlModifier) || Settings.wheelAction === 2) {
                 canvas.zoomAt(Math.pow(1.0018, dy), w.x, w.y);
+                return;
+            }
+            if (Settings.wheelAction === 0) {
+                // Scroll the image; Shift or a sideways wheel scrolls across.
+                // Touchpads report pixels, wheels 120 per notch.
+                let px = w.pixelDelta.x, py = w.pixelDelta.y;
+                if (px === 0 && py === 0) {
+                    const notch = Math.max(60, height * 0.15);
+                    px = w.angleDelta.x / 120 * notch;
+                    py = w.angleDelta.y / 120 * notch;
+                }
+                if ((w.modifiers & Qt.ShiftModifier) && px === 0) {
+                    px = py;
+                    py = 0;
+                }
+                if (canvas.pannable)
+                    canvas.panBy(px, py);
                 return;
             }
             // Pannable images scroll first, then page at the edge.

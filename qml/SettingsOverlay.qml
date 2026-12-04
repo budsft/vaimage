@@ -266,10 +266,11 @@ Item {
                             checked: Settings.doubleClickFullscreen
                             onToggled: Settings.doubleClickFullscreen = checked
                         }
-                        QQC2.CheckBox {
-                            text: "Mouse wheel changes image (Ctrl+wheel zooms)"
-                            checked: Settings.wheelNavigates
-                            onToggled: Settings.wheelNavigates = checked
+                        QQC2.ComboBox {
+                            Kirigami.FormData.label: "Mouse wheel:"
+                            model: ["Scrolls the image", "Changes image", "Zooms"]
+                            currentIndex: Settings.wheelAction
+                            onActivated: i => Settings.wheelAction = i
                         }
                         QQC2.CheckBox {
                             Kirigami.FormData.label: "At the ends:"
@@ -362,7 +363,8 @@ Item {
                         Repeater {
                             model: [
                                 ["Click left / right half", "Previous / next"],
-                                ["→ ← PgDn PgUp, wheel", "Next / previous"],
+                                ["→ ← PgDn PgUp", "Next / previous"],
+                                ["Wheel, Shift+wheel", "Scroll up / down, left / right"],
                                 ["Space / Shift+Space", "Scroll page, then next / previous"],
                                 ["Home / End", "First / last"],
                                 ["] [  or  Ctrl+→ ←", "Next / previous folder or archive"],
