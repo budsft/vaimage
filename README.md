@@ -3,7 +3,7 @@
 # vaimage
 
 A fast, minimal image viewer for Linux (KDE Plasma / Arch first), written in Rust with a Qt Quick UI.
-It can also browse archives (zip/cbz, rar/cbr, 7z, tar…) the way HoneyView does.
+It can also browse archives (zip/cbz, rar/cbr, 7z, tar…).
 
 The window is just the image. When windowed it is frameless with rounded corners. In fullscreen it is the image edge to edge.
 A small control pane fades in when the pointer moves near the bottom, and **M** opens the menu.
