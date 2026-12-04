@@ -108,6 +108,7 @@ Window {
                 const op = ops[i++];
                 if (op === "menu") toggleMenu();
                 else if (op === "pane") Settings.paneAlwaysVisible = true;
+                else if (op === "chrome") chromeLoader.item.forced = true;
                 else if (op === "next") viewer.next();
                 else if (op === "fs") showFullScreen();
                 else if (op.startsWith("zoom")) canvas.setZoomPercentAt(parseFloat(op.slice(4)), width / 2, height / 2);
@@ -187,6 +188,8 @@ Window {
         property point lastPos
         property bool moved: false
         property bool resizing: false
+        // The release that ends a double-click does nothing more.
+        property bool swallowRelease: false
         property real wheelAccum: 0
         readonly property bool nearBottom: containsMouse && mouseY > height - Math.max(110, height * 0.16)
 
@@ -213,8 +216,8 @@ Window {
                 return Qt.SizeHorCursor;
             if (e & (Qt.TopEdge | Qt.BottomEdge))
                 return Qt.SizeVerCursor;
-            if (pressed && moved && canvas.pannable)
-                return Qt.ClosedHandCursor;
+            if (canvas.pannable)
+                return pressed && moved ? Qt.ClosedHandCursor : Qt.OpenHandCursor;
             return Qt.ArrowCursor;
         }
 
@@ -246,15 +249,12 @@ Window {
             activity();
             if (!(m.buttons & Qt.LeftButton) || resizing)
                 return;
+            // Dragging moves the image, never the window: that is the drag
+            // handle's job (WindowChrome.qml).
             if (!moved) {
                 if (Math.hypot(m.x - pressPos.x, m.y - pressPos.y) < 6)
                     return;
                 moved = true;
-                if (!canvas.pannable) {
-                    if (!win.fullscreen && !win.maximized)
-                        win.startSystemMove();
-                    return;
-                }
             }
             if (canvas.pannable)
                 canvas.panBy(m.x - lastPos.x, m.y - lastPos.y);
@@ -265,10 +265,22 @@ Window {
                 resizing = false;
                 return;
             }
+            if (swallowRelease) {
+                swallowRelease = false;
+                return;
+            }
             if (m.button === Qt.LeftButton && !moved) {
                 if (Settings.clickNavigation) {
-                    if (m.x < width / 2) viewer.prev();
-                    else viewer.next();
+                    const step = m.x < width / 2 ? -1 : 1;
+                    // Wait to see whether this click starts a double-click.
+                    if (Settings.doubleClickFullscreen) {
+                        clickTimer.step = step;
+                        clickTimer.restart();
+                    } else if (step < 0) {
+                        viewer.prev();
+                    } else {
+                        viewer.next();
+                    }
                 }
             } else if (m.button === Qt.MiddleButton) {
                 win.toggleFullscreen();
@@ -279,6 +291,13 @@ Window {
             } else if (m.button === Qt.ForwardButton) {
                 viewer.next();
             }
+        }
+        onDoubleClicked: m => {
+            if (m.button !== Qt.LeftButton || !Settings.doubleClickFullscreen || edgesAt(m.x, m.y))
+                return;
+            clickTimer.stop();
+            swallowRelease = true;
+            win.toggleFullscreen();
         }
         onWheel: w => {
             activity();
@@ -310,9 +329,16 @@ Window {
     }
 
     Timer {
+        id: clickTimer
+        property int step: 0
+        interval: Qt.styleHints.mouseDoubleClickInterval
+        onTriggered: if (step < 0) viewer.prev(); else viewer.next()
+    }
+
+    Timer {
         id: hideCursorTimer
         interval: 1500
-        onTriggered: if (win.fullscreen && !(paneLoader.item && paneLoader.item.hovered)) win.cursorHidden = true
+        onTriggered: if (win.fullscreen && !(paneLoader.item && paneLoader.item.hovered) && !(chromeLoader.item && chromeLoader.item.hovered)) win.cursorHidden = true
     }
     onVisibilityChanged: {
         cursorHidden = false;
@@ -508,7 +534,8 @@ Window {
         id: osdItem
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 24
+        // Below the drag handle.
+        anchors.topMargin: 64
     }
 
     // The pane and the menu are loaded by URL, not referenced as types: a type
@@ -527,8 +554,16 @@ Window {
         Timer {
             running: true
             interval: 350
-            onTriggered: paneLoader.setSource("FloatingPane.qml", { imageViewer: viewer, imageCanvas: canvas, appWindow: win })
+            onTriggered: {
+                paneLoader.setSource("FloatingPane.qml", { imageViewer: viewer, imageCanvas: canvas, appWindow: win });
+                chromeLoader.setSource("WindowChrome.qml", { appWindow: win, pointer: mouse });
+            }
         }
+    }
+
+    Loader {
+        id: chromeLoader
+        anchors.fill: parent
     }
 
     Loader {

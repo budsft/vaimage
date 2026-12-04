@@ -23,6 +23,7 @@ pub mod qobject {
         #[qproperty(bool, pixelated_zoom)]
         #[qproperty(bool, wheel_navigates)]
         #[qproperty(bool, click_navigation)]
+        #[qproperty(bool, double_click_fullscreen)]
         #[qproperty(i32, prefetch_ahead)]
         #[qproperty(i32, prefetch_behind)]
         #[qproperty(i32, cache_mb)]
@@ -71,6 +72,7 @@ pub struct SettingsRust {
     pixelated_zoom: bool,
     wheel_navigates: bool,
     click_navigation: bool,
+    double_click_fullscreen: bool,
     prefetch_ahead: i32,
     prefetch_behind: i32,
     cache_mb: i32,
@@ -103,6 +105,7 @@ impl From<&Config> for SettingsRust {
             pixelated_zoom: c.pixelated_zoom,
             wheel_navigates: c.wheel_navigates,
             click_navigation: c.click_navigation,
+            double_click_fullscreen: c.double_click_fullscreen,
             prefetch_ahead: c.prefetch_ahead,
             prefetch_behind: c.prefetch_behind,
             cache_mb: c.cache_mb,
@@ -133,6 +136,7 @@ impl SettingsRust {
             pixelated_zoom: self.pixelated_zoom,
             wheel_navigates: self.wheel_navigates,
             click_navigation: self.click_navigation,
+            double_click_fullscreen: self.double_click_fullscreen,
             prefetch_ahead: self.prefetch_ahead,
             prefetch_behind: self.prefetch_behind,
             cache_mb: self.cache_mb,
@@ -182,6 +186,7 @@ impl qobject::Settings {
         self.as_mut().set_pixelated_zoom(r.pixelated_zoom);
         self.as_mut().set_wheel_navigates(r.wheel_navigates);
         self.as_mut().set_click_navigation(r.click_navigation);
+        self.as_mut().set_double_click_fullscreen(r.double_click_fullscreen);
         self.as_mut().set_prefetch_ahead(r.prefetch_ahead);
         self.as_mut().set_prefetch_behind(r.prefetch_behind);
         self.as_mut().set_cache_mb(r.cache_mb);

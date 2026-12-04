@@ -56,8 +56,11 @@ fn main() {
             "qml/Osd.qml",
             "qml/SettingsOverlay.qml",
             "qml/OpenDialog.qml",
+            "qml/WindowChrome.qml",
         ]),
     )
+    // Icon shown in the drag handle.
+    .qrc_resources(["packaging/icons/vaimage-small.svg"])
     .qt_module("Gui")
     .qt_module("Quick")
     .files(["src/bridge/viewer.rs", "src/bridge/settings.rs", "src/bridge/ffi.rs"])
