@@ -40,10 +40,16 @@ jobs:
         run: cargo fmt --all --check
 
       - name: AUR .SRCINFO matches PKGBUILD
-        # makepkg won't run as root.
+        # makepkg won't run as root, and wants a directory it can write to.
+        shell: bash
         run: |
+          set -euo pipefail
           for d in packaging/aur packaging/aur-git; do
-            runuser -u nobody -- bash -c "cd $d && makepkg --printsrcinfo" | diff -u "$d/.SRCINFO" - || {
+            tmp="$(mktemp -d)"
+            cp "$d/PKGBUILD" "$tmp/"
+            chown -R nobody "$tmp"
+            runuser -u nobody -- bash -c "cd '$tmp' && makepkg --printsrcinfo" > "$tmp/.SRCINFO"
+            diff -u "$d/.SRCINFO" "$tmp/.SRCINFO" || {
               echo "::error file=$d/.SRCINFO::Out of date. Run: cd $d && makepkg --printsrcinfo > .SRCINFO"
               exit 1
             }
