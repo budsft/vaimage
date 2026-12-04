@@ -31,3 +31,12 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# CI checks (`--profile ci`): the dev profile builds deps (and cxx-qt-lib's C++) at opt-level 3,
+# which roughly doubles a cold CI build; checks don't need it.
+[profile.ci]
+inherits = "dev"
+debug = false
+
+[profile.ci.package."*"]
+opt-level = 0
