@@ -8,7 +8,7 @@ url="https://github.com/budsft/vaimage"
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-imageformats' 'qt6-svg' 'kirigami' 'qqc2-desktop-style'
          'kimageformats' 'libjpeg-turbo' 'libarchive')
-makedepends=('rust' 'cargo' 'qt6-shadertools' 'pkgconf')
+makedepends=('rust' 'cargo' 'qt6-shadertools' 'pkgconf' 'librsvg')
 optdepends=('libavif: AVIF support through kimageformats'
             'libheif: HEIF/HEIC support through kimageformats')
 provides=('vaimage')
@@ -20,11 +20,25 @@ options=('!lto' '!debug')
 build() {
   cd "$startdir/.."
   cargo build --release --locked
+
+  # App icon PNGs for the hicolor theme. Sizes up to 32 px use the simplified drawing.
+  local size src
+  for size in 16 22 24 32 48 64 128 256 512; do
+    src=packaging/icons/vaimage.svg
+    (( size <= 32 )) && src=packaging/icons/vaimage-small.svg
+    mkdir -p "target/icons/${size}x${size}"
+    rsvg-convert -w "$size" -h "$size" "$src" -o "target/icons/${size}x${size}/vaimage.png"
+  done
 }
 
 package() {
   cd "$startdir/.."
   install -Dm755 target/release/vaimage "$pkgdir/usr/bin/vaimage"
   install -Dm644 packaging/vaimage.desktop "$pkgdir/usr/share/applications/vaimage.desktop"
+  install -Dm644 packaging/icons/vaimage.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vaimage.svg"
+  local dir
+  for dir in target/icons/*x*; do
+    install -Dm644 "$dir/vaimage.png" "$pkgdir/usr/share/icons/hicolor/${dir##*/}/apps/vaimage.png"
+  done
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

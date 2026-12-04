@@ -1,3 +1,5 @@
+<img src="packaging/icons/vaimage.svg" width="96" align="right" alt="">
+
 # vaimage
 
 A fast, minimal image viewer for Linux (KDE Plasma / Arch first), written in Rust with a Qt Quick UI.
@@ -60,7 +62,7 @@ cargo build --release
 ./target/release/vaimage -f ~/Pictures/            # start fullscreen
 ```
 
-Package: `cd packaging && makepkg -si` (installs the binary and `.desktop` file).
+Package: `cd packaging && makepkg -si` (installs the binary, the `.desktop` file and the app icon).
 
 ## Controls
 
