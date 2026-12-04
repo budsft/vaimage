@@ -70,7 +70,7 @@ Packages:
 - AUR `vaimage-git`: latest `main` ([`packaging/aur-git`](packaging/aur-git/PKGBUILD)).
 - The `.pkg.tar.zst` on each GitHub release, prebuilt from the `vaimage` PKGBUILD: `sudo pacman -U vaimage-X.Y.Z-1-x86_64.pkg.tar.zst`.
 - Debian 13 and Ubuntu 26.04 LTS: the `.deb` for your release on each GitHub release, e.g.
-  `sudo apt install ./vaimage_X.Y.Z-1~debian13_amd64.deb`. Each one only installs on the release it was built for, because the
+  `sudo apt install ./vaimage_X.Y.Z-1.debian13_amd64.deb`. Each one only installs on the release it was built for, because the
   QML is compiled against that release's exact Qt. Ubuntu 24.04 is too old (no KDE Frameworks 6).
   Build one yourself on Debian/Ubuntu with [`packaging/deb/build.sh`](packaging/deb/build.sh).
 

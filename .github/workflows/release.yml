@@ -199,6 +199,8 @@ jobs:
       - name: Create release and upload packages
         run: |
           cd dist
+          # GitHub replaces '~' in asset names with '.'; rename first so SHA256SUMS matches the downloads.
+          for f in *~*; do if [ -e "$f" ]; then mv -v "$f" "${f//\~/.}"; fi; done
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
           if ! gh release view "$TAG" >/dev/null 2>&1; then
