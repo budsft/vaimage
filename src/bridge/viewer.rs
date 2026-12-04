@@ -505,7 +505,9 @@ impl qobject::Viewer {
             Ok(f) => f,
             Err(e) => {
                 // Let the regular loader try again (with Qt fully up).
-                eprintln!("vaimage: early decode failed: {e}");
+                if e != crate::startup::DEFERRED {
+                    eprintln!("vaimage: early decode failed: {e}");
+                }
                 let inner = self.as_mut().inner_mut();
                 inner.startup_file = None;
                 inner.startup_pending = None;

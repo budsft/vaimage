@@ -80,6 +80,21 @@ pub fn sniff(data: &[u8], name: &str) -> Kind {
     }
 }
 
+/// SVG is rasterised by Qt with a QPainter, and QPainter reads the
+/// application font, so it needs a live QGuiApplication: decoding one any
+/// earlier crashes.
+pub fn needs_qt_app(data: &[u8], name: &str) -> bool {
+    let ext = ext_of(name);
+    if ext == "svg" || ext == "svgz" {
+        return true;
+    }
+    if sniff(data, name) != Kind::Qt {
+        return false;
+    }
+    let head = &data[..data.len().min(4096)];
+    head.windows(4).any(|w| w.eq_ignore_ascii_case(b"<svg"))
+}
+
 /// `target`: viewport size in device pixels used to pick a reduced decode
 /// size. `None` decodes at full resolution.
 pub fn decode(data: &[u8], name: &str, target: Option<(u32, u32)>) -> Result<Frame, String> {
