@@ -374,7 +374,7 @@ Item {
                                 ["Z", "Cycle fit mode"],
                                 ["0 / W", "Reset to fit mode"],
                                 ["1 / 2", "100% / 200%"],
-                                ["+ / −, Ctrl+wheel", "Zoom"],
+                                ["Ctrl+wheel, + / −", "Zoom in / out"],
                                 ["Drag", "Pan (or move window)"],
                                 ["R / Shift+R (L)", "Rotate right / left"],
                                 ["H / V", "Flip horizontal / vertical"],

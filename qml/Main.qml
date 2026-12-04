@@ -302,8 +302,10 @@ Window {
         onWheel: w => {
             activity();
             const dy = w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x;
+            // Ctrl+wheel zooms around the pointer, whatever the wheel is set to.
             if ((w.modifiers & Qt.ControlModifier) || Settings.wheelAction === 2) {
                 canvas.zoomAt(Math.pow(1.0018, dy), w.x, w.y);
+                win.osd(Math.round(canvas.zoomPercent) + "%");
                 return;
             }
             if (Settings.wheelAction === 0) {

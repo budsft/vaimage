@@ -79,7 +79,7 @@ Package: `cd packaging && makepkg -si` (installs the binary, the `.desktop` file
 | Z | Cycle fit mode (fit-shrink, fit, fill, fit width, fit height, 1:1) |
 | 0 / W | Back to fit mode |
 | 1 / 2 | 100% / 200% |
-| + / −, Ctrl+wheel | Zoom (around the cursor) |
+| Ctrl+wheel up / down, + / − | Zoom in / out (the wheel zooms around the cursor) |
 | Drag | Pan the image when it is larger than the window. Window edges resize. |
 | Top middle handle | Drag to move the window; double click toggles fullscreen |
 | Top right × | Quit |
