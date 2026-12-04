@@ -73,7 +73,7 @@ Package: `cd packaging && makepkg -si` (installs the binary, the `.desktop` file
 | Space / Shift+Space | Scroll a page, then next / previous |
 | Home / End | First / last |
 | `]` `[`, Ctrl+→ ← | Next / previous folder or archive |
-| F, F11, Enter, middle click | Toggle fullscreen |
+| F, F11, Enter, middle click, double click | Toggle fullscreen |
 | M, right click | Menu / settings |
 | Z | Cycle fit mode (fit-shrink, fit, fill, fit width, fit height, 1:1) |
 | 0 / W | Back to fit mode |

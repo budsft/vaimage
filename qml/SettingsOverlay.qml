@@ -262,6 +262,11 @@ Item {
                             onToggled: Settings.clickNavigation = checked
                         }
                         QQC2.CheckBox {
+                            text: "Double-click toggles fullscreen"
+                            checked: Settings.doubleClickFullscreen
+                            onToggled: Settings.doubleClickFullscreen = checked
+                        }
+                        QQC2.CheckBox {
                             text: "Mouse wheel changes image (Ctrl+wheel zooms)"
                             checked: Settings.wheelNavigates
                             onToggled: Settings.wheelNavigates = checked

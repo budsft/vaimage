@@ -63,6 +63,7 @@ Item {
                 if (pressed && Math.abs(m.x - start.x) + Math.abs(m.y - start.y) > 4)
                     chrome.appWindow.startSystemMove();
             }
+            onDoubleClicked: chrome.appWindow.toggleFullscreen()
         }
     }
 

@@ -188,6 +188,8 @@ Window {
         property point lastPos
         property bool moved: false
         property bool resizing: false
+        // The release that ends a double-click does nothing more.
+        property bool swallowRelease: false
         property real wheelAccum: 0
         readonly property bool nearBottom: containsMouse && mouseY > height - Math.max(110, height * 0.16)
 
@@ -266,10 +268,22 @@ Window {
                 resizing = false;
                 return;
             }
+            if (swallowRelease) {
+                swallowRelease = false;
+                return;
+            }
             if (m.button === Qt.LeftButton && !moved) {
                 if (Settings.clickNavigation) {
-                    if (m.x < width / 2) viewer.prev();
-                    else viewer.next();
+                    const step = m.x < width / 2 ? -1 : 1;
+                    // Wait to see whether this click starts a double-click.
+                    if (Settings.doubleClickFullscreen) {
+                        clickTimer.step = step;
+                        clickTimer.restart();
+                    } else if (step < 0) {
+                        viewer.prev();
+                    } else {
+                        viewer.next();
+                    }
                 }
             } else if (m.button === Qt.MiddleButton) {
                 win.toggleFullscreen();
@@ -280,6 +294,13 @@ Window {
             } else if (m.button === Qt.ForwardButton) {
                 viewer.next();
             }
+        }
+        onDoubleClicked: m => {
+            if (m.button !== Qt.LeftButton || !Settings.doubleClickFullscreen || edgesAt(m.x, m.y))
+                return;
+            clickTimer.stop();
+            swallowRelease = true;
+            win.toggleFullscreen();
         }
         onWheel: w => {
             activity();
@@ -308,6 +329,13 @@ Window {
                     viewer.open(d.urls[0].toString());
             }
         }
+    }
+
+    Timer {
+        id: clickTimer
+        property int step: 0
+        interval: Qt.styleHints.mouseDoubleClickInterval
+        onTriggered: if (step < 0) viewer.prev(); else viewer.next()
     }
 
     Timer {
