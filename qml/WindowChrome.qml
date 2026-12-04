@@ -27,15 +27,16 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 8
         width: pill.width
-        height: pill.height + 4 + nameLabel.height
+        height: pill.height + 2 + nameLabel.height
         opacity: (chrome.nearTop || dragArea.containsMouse || dragArea.pressed) && !chrome.appWindow.fullscreen ? 1 : 0
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
 
         Rectangle {
             id: pill
-            width: grip.implicitWidth + 20
-            height: 20
+            width: grip.implicitWidth + 30
+            // 1.5× varbdawn's pill, plus a little air above and below the icon.
+            height: 34
             radius: height / 2
             color: dragArea.containsMouse ? "#e62c2c30" : "#d91a1a1c"
             border.color: "#2effffff"
@@ -43,23 +44,23 @@ Item {
             Row {
                 id: grip
                 anchors.centerIn: parent
-                spacing: 6
+                spacing: 9
 
                 component Dots: Row {
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
+                    spacing: 6
                     Repeater {
                         model: 3
-                        Rectangle { width: 4; height: 4; radius: 2; color: "#a0ffffff" }
+                        Rectangle { width: 6; height: 6; radius: 3; color: "#a0ffffff" }
                     }
                 }
 
                 Dots {}
                 Image {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 12
-                    height: 12
-                    sourceSize: Qt.size(12, 12)
+                    width: 18
+                    height: 18
+                    sourceSize: Qt.size(18, 18)
                     source: "qrc:/qt/qml/Vaimage/packaging/icons/vaimage-small.svg"
                     asynchronous: true
                 }
@@ -86,7 +87,7 @@ Item {
             id: nameLabel
             anchors.horizontalCenter: pill.horizontalCenter
             anchors.top: pill.bottom
-            anchors.topMargin: 4
+            anchors.topMargin: 2
             text: "vaimage"
             color: "white"
             font.pixelSize: 11
