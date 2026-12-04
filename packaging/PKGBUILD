@@ -41,6 +41,7 @@ package() {
   cd "$startdir/.."
   install -Dm755 target/release/vaimage "$pkgdir/usr/bin/vaimage"
   install -Dm644 packaging/vaimage.desktop "$pkgdir/usr/share/applications/vaimage.desktop"
+  install -Dm644 packaging/vaimage.1 "$pkgdir/usr/share/man/man1/vaimage.1"
   install -Dm644 packaging/icons/vaimage.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vaimage.svg"
   local dir
   for dir in target/icons/*x*; do

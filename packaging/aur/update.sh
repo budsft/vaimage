@@ -25,6 +25,7 @@ else
 fi
 sum="$(sha256sum "$archive" | cut -d' ' -f1)"
 
+# shellcheck disable=SC2016 # literal $pkgver goes into the PKGBUILD
 if [[ "$version" == "$pkgver" ]]; then tag_line='_tag="v$pkgver"'; else tag_line="_tag=\"$tag\""; fi
 sed -i \
   -e "s/^pkgver=.*/pkgver=$pkgver/" \
