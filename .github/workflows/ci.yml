@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   workflow_call: # reused by release.yml so a tag is only released after the checks pass
+  # Started by release.yml for the PR that syncs packaging/aur: PRs opened with the workflow token
+  # don't trigger pull_request runs, but this does, and its checks count for branch protection.
+  workflow_dispatch:
 
 permissions:
   contents: read
