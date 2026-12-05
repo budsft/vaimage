@@ -120,7 +120,7 @@ Settings are stored in `~/.config/vaimage/config.toml`.
   When all of them pass, it publishes the GitHub release with the packages, `vaimage-X.Y.Z-aur.tar.gz` (PKGBUILDs + .SRCINFOs) and
   `SHA256SUMS`. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes `vaimage` to the AUR, and `vaimage-git` too when its
   PKGBUILD changed. A `vX.Y.Z-rc.N` tag makes a pre-release and is not pushed to the AUR.
-- AUR setup (once): make the GitHub repo public (AUR users download the source from it), create an AUR account with an SSH key,
+- AUR setup (once): create an AUR account with an SSH key,
   add the private key as the `AUR_SSH_PRIVATE_KEY` Actions secret, and optionally the `AUR_GIT_NAME` / `AUR_GIT_EMAIL` Actions variables
   for the AUR commit author. Then re-run the latest release workflow, or push by hand:
   `git clone ssh://aur@aur.archlinux.org/vaimage.git` and copy in `packaging/aur/PKGBUILD` and `.SRCINFO` (same for `vaimage-git` from `packaging/aur-git`).

@@ -65,15 +65,12 @@ jobs:
       - name: Point the AUR PKGBUILD at the tag
         # Downloads the same GitHub archive AUR users get and sets pkgver/sha256sums/.SRCINFO.
         # makepkg (used for .SRCINFO and the build) refuses to run as root.
-        env:
-          GH_TOKEN: ${{ github.token }} # the archive needs auth while the repo is private
         run: |
           useradd --create-home builder
           chown -R builder: "$GITHUB_WORKSPACE"
           su builder -c "packaging/aur/update.sh '$TAG'"
 
       - name: Build the AUR package
-        # Separate step so the token above isn't in the environment of build scripts.
         run: |
           su builder -c 'cd packaging/aur && makepkg --noconfirm'
           mkdir dist
