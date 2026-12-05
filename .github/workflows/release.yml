@@ -262,7 +262,6 @@ jobs:
     permissions:
       contents: write # push the branch
       pull-requests: write # open the PR
-      actions: write # start CI on it
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       BRANCH: release/aur-pkgbuild-${{ github.ref_name }}
@@ -288,7 +287,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Open the PR and start CI on it
+      - name: Open the PR
         if: steps.copy.outputs.changed == 'true'
         run: |
           git switch -c "$BRANCH"
@@ -301,11 +300,9 @@ jobs:
           if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             body="Brings \`packaging/aur\` up to date with the PKGBUILD and .SRCINFO published with [$TAG]($GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG), so \`cd packaging/aur && makepkg -si\` builds the latest release.
 
-          Opened by the release workflow. CI was started on this branch by the workflow (PRs opened with its token don't trigger \`pull_request\` runs)."
+          Opened by the release workflow. GitHub holds CI for PRs opened by Actions: click **Approve and run workflows**, then merge once the checks pass."
             if ! gh pr create --base main --head "$BRANCH" --title "packaging/aur: update PKGBUILD to $VERSION" --body "$body"; then
               echo "::error::Could not open the PR. Enable Settings → Actions → General → 'Allow GitHub Actions to create and approve pull requests', then re-run this job, or open a PR from branch $BRANCH by hand."
               exit 1
             fi
           fi
-          # Branch protection needs fmt · clippy and test on this commit; pull_request won't run for it.
-          gh workflow run ci.yml --ref "$BRANCH"
