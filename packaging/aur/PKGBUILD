@@ -2,7 +2,8 @@
 #
 # AUR package for tagged releases (https://aur.archlinux.org/packages/vaimage).
 # Template: release.yml runs update.sh for each vX.Y.Z tag (pkgver, sha256sums, .SRCINFO),
-# test-builds it, pushes it to the AUR and opens a PR that brings this copy up to date.
+# test-builds it and pushes it to the AUR. pkgver and sha256sums here are not kept current:
+# the build steps below follow main, so run update.sh before building this copy by hand.
 # By hand:  packaging/aur/update.sh vX.Y.Z && cd packaging/aur && makepkg -si
 pkgname=vaimage
 pkgver=0.1.3
