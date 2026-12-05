@@ -5,8 +5,8 @@
 #
 #   packaging/aur/update.sh v1.2.0 [archive.tar.gz]
 #
-# Without an archive it downloads GitHub's tag archive; set GH_TOKEN to fetch it while the
-# repo is private. Run as a normal user (makepkg refuses root).
+# Without an archive it downloads GitHub's tag archive, the same file AUR users get.
+# Run as a normal user (makepkg refuses root).
 set -euo pipefail
 
 tag="${1:?usage: $0 vX.Y.Z [archive.tar.gz]}"
@@ -21,7 +21,7 @@ if [[ -n "$given" ]]; then
   [[ "$given" == "$(realpath -m "$archive")" ]] || cp "$given" "$archive"
 else
   repo_url="$(sed -n 's/^url="\(.*\)"/\1/p' PKGBUILD)"
-  curl -fsSL ${GH_TOKEN:+-H "Authorization: Bearer $GH_TOKEN"} -o "$archive" "$repo_url/archive/refs/tags/$tag.tar.gz"
+  curl -fsSL -o "$archive" "$repo_url/archive/refs/tags/$tag.tar.gz"
 fi
 sum="$(sha256sum "$archive" | cut -d' ' -f1)"
 
