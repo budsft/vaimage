@@ -119,8 +119,8 @@ Settings are stored in `~/.config/vaimage/config.toml`.
 
   When all of them pass, it publishes the GitHub release with the packages, `vaimage-X.Y.Z-aur.tar.gz` (PKGBUILDs + .SRCINFOs) and
   `SHA256SUMS`. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes `vaimage` to the AUR, and `vaimage-git` too when its
-  PKGBUILD changed. Finally it opens a PR that copies the released PKGBUILD into `packaging/aur`, so the repo copy builds the latest
-  release; merge it once CI passes. A `vX.Y.Z-rc.N` tag makes a pre-release, and gets neither the AUR push nor that PR.
+  PKGBUILD changed. A `vX.Y.Z-rc.N` tag makes a pre-release, and isn't pushed to the AUR.
+  The version in `packaging/aur/PKGBUILD` isn't kept current, so to build it by hand run `packaging/aur/update.sh vX.Y.Z` first.
 - AUR setup (once): create an AUR account with an SSH key,
   add the private key as the `AUR_SSH_PRIVATE_KEY` Actions secret, and optionally the `AUR_GIT_NAME` / `AUR_GIT_EMAIL` Actions variables
   for the AUR commit author. Then re-run the latest release workflow, or push by hand:
