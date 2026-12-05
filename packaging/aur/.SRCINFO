@@ -1,6 +1,6 @@
 pkgbase = vaimage
 	pkgdesc = Fast, minimal image and archive viewer (Rust + Qt Quick)
-	pkgver = 0.1.0
+	pkgver = 0.1.2
 	pkgrel = 1
 	url = https://github.com/budsft/vaimage
 	arch = x86_64
@@ -28,7 +28,7 @@ pkgbase = vaimage
 	conflicts = vaimage-git
 	options = !lto
 	options = !debug
-	source = vaimage-0.1.0.tar.gz::https://github.com/budsft/vaimage/archive/refs/tags/v0.1.0.tar.gz
-	sha256sums = 3d4dd892d2c6209348e6979566b70c9b835d55247e156e40b8c282b2ff2da6cf
+	source = vaimage-0.1.2.tar.gz::https://github.com/budsft/vaimage/archive/refs/tags/v0.1.2.tar.gz
+	sha256sums = bc5488b44aa8694416419c5b3df23baf12a59f2bc48f2c461dac3a87dc47ee72
 
 pkgname = vaimage

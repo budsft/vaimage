@@ -16,7 +16,7 @@ concurrency:
 env:
   TAG: ${{ github.ref_name }}
 
-# meta + checks -> arch, deb (matrix) -> deb-smoke (matrix) -> publish -> aur
+# meta + checks -> arch, deb (matrix) -> deb-smoke (matrix) -> publish -> aur, sync-pkgbuild
 # Packages are passed between jobs as workflow artifacts; only `publish` can write the release.
 jobs:
   meta:
@@ -252,3 +252,60 @@ jobs:
                 commit -m "$msg"
             git -C "aur-$pkg" push origin HEAD:master
           done
+
+  sync-pkgbuild:
+    name: PR to sync packaging/aur
+    needs: [meta, publish]
+    if: needs.meta.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the branch
+      pull-requests: write # open the PR
+      actions: write # start CI on it
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      BRANCH: release/aur-pkgbuild-${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Copy the released PKGBUILDs into packaging/
+        id: copy
+        run: |
+          gh release download "$TAG" --pattern "vaimage-$VERSION-aur.tar.gz" --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/vaimage-$VERSION-aur.tar.gz" -C "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP"/vaimage/{PKGBUILD,.SRCINFO} packaging/aur/
+          cp "$RUNNER_TEMP"/vaimage-git/{PKGBUILD,.SRCINFO} packaging/aur-git/
+          git status --short
+          if git diff --quiet; then
+            echo "packaging/ already matches $TAG"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open the PR and start CI on it
+        if: steps.copy.outputs.changed == 'true'
+        run: |
+          git switch -c "$BRANCH"
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "packaging/aur: update PKGBUILD to $VERSION" \
+              -m "The PKGBUILD and .SRCINFO published with $TAG, so packaging/aur builds the latest release."
+          git push --force origin "HEAD:$BRANCH" # --force: re-runs replace the branch
+
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            body="Brings \`packaging/aur\` up to date with the PKGBUILD and .SRCINFO published with [$TAG]($GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG), so \`cd packaging/aur && makepkg -si\` builds the latest release.
+
+          Opened by the release workflow. CI was started on this branch by the workflow (PRs opened with its token don't trigger \`pull_request\` runs)."
+            if ! gh pr create --base main --head "$BRANCH" --title "packaging/aur: update PKGBUILD to $VERSION" --body "$body"; then
+              echo "::error::Could not open the PR. Enable Settings → Actions → General → 'Allow GitHub Actions to create and approve pull requests', then re-run this job, or open a PR from branch $BRANCH by hand."
+              exit 1
+            fi
+          fi
+          # Branch protection needs fmt · clippy and test on this commit; pull_request won't run for it.
+          gh workflow run ci.yml --ref "$BRANCH"

@@ -2,10 +2,10 @@
 #
 # AUR package for tagged releases (https://aur.archlinux.org/packages/vaimage).
 # Template: release.yml runs update.sh for each vX.Y.Z tag (pkgver, sha256sums, .SRCINFO),
-# test-builds it and pushes it to the AUR, so pkgver here may lag the latest release.
+# test-builds it, pushes it to the AUR and opens a PR that brings this copy up to date.
 # By hand:  packaging/aur/update.sh vX.Y.Z && cd packaging/aur && makepkg -si
 pkgname=vaimage
-pkgver=0.1.0
+pkgver=0.1.2
 pkgrel=1
 _tag="v$pkgver" # update.sh sets the literal tag for pre-releases (pkgver can't contain '-')
 pkgdesc="Fast, minimal image and archive viewer (Rust + Qt Quick)"
@@ -23,7 +23,7 @@ conflicts=('vaimage-git')
 # cannot resolve; the release profile already does (Rust) LTO and stripping.
 options=('!lto' '!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
-sha256sums=('3d4dd892d2c6209348e6979566b70c9b835d55247e156e40b8c282b2ff2da6cf')
+sha256sums=('bc5488b44aa8694416419c5b3df23baf12a59f2bc48f2c461dac3a87dc47ee72')
 
 prepare() {
   cd "$pkgname-${_tag#v}"
