@@ -5,7 +5,7 @@
 # test-builds it, pushes it to the AUR and opens a PR that brings this copy up to date.
 # By hand:  packaging/aur/update.sh vX.Y.Z && cd packaging/aur && makepkg -si
 pkgname=vaimage
-pkgver=0.1.2
+pkgver=0.1.3
 pkgrel=1
 _tag="v$pkgver" # update.sh sets the literal tag for pre-releases (pkgver can't contain '-')
 pkgdesc="Fast, minimal image and archive viewer (Rust + Qt Quick)"
@@ -23,7 +23,7 @@ conflicts=('vaimage-git')
 # cannot resolve; the release profile already does (Rust) LTO and stripping.
 options=('!lto' '!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
-sha256sums=('bc5488b44aa8694416419c5b3df23baf12a59f2bc48f2c461dac3a87dc47ee72')
+sha256sums=('142182137c6abf553b7495105183153ecce6e764d62798736023879745b513e4')
 
 prepare() {
   cd "$pkgname-${_tag#v}"
