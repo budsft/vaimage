@@ -1,6 +1,6 @@
 [package]
 name = "vaimage"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 exclude = ["packaging/", "tools/"]
 description = "Fast, minimal image & archive viewer (Rust + Qt Quick)"
