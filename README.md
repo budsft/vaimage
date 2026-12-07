@@ -8,6 +8,8 @@ It can also browse archives (zip/cbz, rar/cbr, 7z, tar…).
 The window is just the image. When windowed it is frameless with rounded corners. In fullscreen it is the image edge to edge.
 A small control pane fades in when the pointer moves near the bottom, and **M** opens the menu.
 
+![vaimage showing an aurora over a mountain lake, with the drag handle, close button and control pane visible](docs/screenshot.png)
+
 vaimage is read-only: it never modifies, moves or deletes your files. It writes only its own settings
 (`~/.config/vaimage/config.toml`).
 
