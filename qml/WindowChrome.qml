@@ -19,7 +19,7 @@ Item {
     readonly property bool hovered: dragArea.containsMouse || quitArea.containsMouse
     readonly property bool nearTopRight: forced || active && py < 72 && px > width - 96
 
-    // Drag handle: a pill, as in varbdawn, with the app icon between two
+    // Drag handle: a pill with the app icon between two
     // rows of dots and the name underneath. It moves the window; the canvas
     // itself drags the image.
     Item {
@@ -35,7 +35,7 @@ Item {
         Rectangle {
             id: pill
             width: grip.implicitWidth + 30
-            // 1.5× varbdawn's pill, plus a little air above and below the icon.
+            // Leaves a little air above and below the icon.
             height: 34
             radius: height / 2
             color: dragArea.containsMouse ? "#e62c2c30" : "#d91a1a1c"
