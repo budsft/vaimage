@@ -18,7 +18,6 @@ pkgbase = vaimage
 	depends = kimageformats
 	depends = libjpeg-turbo
 	depends = libarchive
-	depends = bzip2
 	depends = hicolor-icon-theme
 	depends = libgcc
 	depends = libstdc++

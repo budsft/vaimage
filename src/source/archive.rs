@@ -13,7 +13,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
-use super::{sorted_by_name, Source};
+use super::{sorted_by_name, Source, MAX_PREALLOC};
 use crate::decode::is_image_name;
 
 #[allow(non_camel_case_types)]
@@ -121,7 +121,7 @@ impl Reader {
     }
 
     fn read_data(&mut self, size_hint: usize) -> io::Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(size_hint.min(512 << 20));
+        let mut out = Vec::with_capacity(size_hint.min(MAX_PREALLOC));
         let mut chunk = vec![0u8; 1 << 18];
         loop {
             let n = unsafe { archive_read_data(self.a, chunk.as_mut_ptr().cast(), chunk.len()) };

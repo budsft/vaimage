@@ -31,6 +31,10 @@ pub const ARCHIVE_EXTS: &[&str] = &[
 ];
 const ZIP_EXTS: &[&str] = &["zip", "cbz"];
 
+/// Most memory to reserve from an entry's size in the archive's headers. They can claim anything, and
+/// a failed allocation aborts the process. Bigger entries still load; the buffer grows as they are read.
+const MAX_PREALLOC: usize = 512 << 20;
+
 pub fn is_archive_path(p: &Path) -> bool {
     let ext = crate::decode::ext_of(&p.to_string_lossy());
     ARCHIVE_EXTS.contains(&ext.as_str())
