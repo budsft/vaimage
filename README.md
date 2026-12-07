@@ -52,6 +52,24 @@ What the numbers mean:
 - **vaimage's RAM grows with its cache** of already-decoded images. The default budget is 768 MB, adjustable in the menu's Performance tab.
 - **feh's 24 MP figures are slightly pessimistic.** XWayland gives it a 4800×2700 canvas on this mixed-DPI desktop. On a 3840×2160 output its 24 MP step drops to about 245 ms.
 
+## Install
+
+Packages are on the [releases page](https://github.com/budsft/vaimage/releases/latest), with a `SHA256SUMS` file:
+
+- **Arch:** `sudo pacman -U vaimage-X.Y.Z-1-x86_64.pkg.tar.zst`
+- **Debian 13 and Ubuntu 26.04 LTS:** the `.deb` for your release, e.g. `sudo apt install ./vaimage_X.Y.Z-1.debian13_amd64.deb`.
+  Each one only installs on the release it was built for, because the QML is compiled against that release's exact Qt.
+  Ubuntu 24.04 is too old (no KDE Frameworks 6).
+
+vaimage is not on the AUR yet. To build and install the latest `main` as a pacman package (`vaimage-git`):
+
+```sh
+git clone https://github.com/budsft/vaimage.git
+cd vaimage/packaging && makepkg -si
+```
+
+On Debian/Ubuntu, [`packaging/deb/build.sh`](packaging/deb/build.sh) builds a `.deb`; its header lists the build dependencies.
+
 ## Build & run
 
 ```sh
@@ -61,18 +79,6 @@ cargo build --release
 ./target/release/vaimage ~/Pictures/photo.jpg      # or a folder, or a .cbz/.rar/.7z
 ./target/release/vaimage -f ~/Pictures/            # start fullscreen
 ```
-
-Package: `cd packaging && makepkg -si` builds `vaimage-git` from your checkout, uncommitted changes included, versioned from git
-like `0.1.0.r5.g414644a` (installs the binary, the `.desktop` file and the app icon).
-
-Packages:
-- AUR `vaimage`: tagged releases ([`packaging/aur`](packaging/aur/PKGBUILD)).
-- AUR `vaimage-git`: latest `main` ([`packaging/aur-git`](packaging/aur-git/PKGBUILD)).
-- The `.pkg.tar.zst` on each GitHub release, prebuilt from the `vaimage` PKGBUILD: `sudo pacman -U vaimage-X.Y.Z-1-x86_64.pkg.tar.zst`.
-- Debian 13 and Ubuntu 26.04 LTS: the `.deb` for your release on each GitHub release, e.g.
-  `sudo apt install ./vaimage_X.Y.Z-1.debian13_amd64.deb`. Each one only installs on the release it was built for, because the
-  QML is compiled against that release's exact Qt. Ubuntu 24.04 is too old (no KDE Frameworks 6).
-  Build one yourself on Debian/Ubuntu with [`packaging/deb/build.sh`](packaging/deb/build.sh).
 
 ## Controls
 
@@ -101,41 +107,11 @@ Packages:
 
 Settings are stored in `~/.config/vaimage/config.toml`.
 
-## Development
+## Contributing
 
-- `cargo test`: natural sort, format sniffing, decoder round trip, out-of-order archive reads.
-- `vaimage --bench N [--bench-interval MS] <path>`: prints time to first frame and the latency of N navigations, optionally paced MS apart. Lines carry a wall-clock stamp (`@unix-time`) for lining up with external traces.
-- `vaimage --screenshot out.png fit3,r,menu <path>`: applies the listed ops, saves the window and exits.
-- `cargo run --release --manifest-path tools/gen-testdata/Cargo.toml -- /tmp/vaimage-data`: generates a synthetic benchmark set.
-- `tools/bench/compare.py all --data /tmp/vaimage-data`: compares startup, navigation, RAM and VRAM against feh and Gwenview. See [tools/bench/README.md](tools/bench/README.md).
-- Qt logs go to the journal unless `QT_FORCE_STDERR_LOGGING=1` is set.
-- CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` (with the unoptimised `ci` profile)
-  in an Arch container on every PR and push to `main`, and checks that the AUR `.SRCINFO` files match their PKGBUILDs.
-- Releasing: bump `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
-  `release.yml` fails if the tag doesn't match `Cargo.toml` and reruns the checks. Then, in parallel:
-  - Arch: points `packaging/aur/PKGBUILD` at the tag's source archive (`packaging/aur/update.sh`) and builds it with `makepkg`.
-  - Debian 13 and Ubuntu 26.04: `packaging/deb/build.sh` in each distro's container, checked with lintian, then installed into a
-    clean container and opened under Xvfb (`packaging/deb/smoke-test.sh`).
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the checks, debugging tools, source layout
+and release process.
 
-  When all of them pass, it publishes the GitHub release with the packages, `vaimage-X.Y.Z-aur.tar.gz` (PKGBUILDs + .SRCINFOs) and
-  `SHA256SUMS`. If the `AUR_SSH_PRIVATE_KEY` secret is set, it also pushes `vaimage` to the AUR, and `vaimage-git` too when its
-  PKGBUILD changed. A `vX.Y.Z-rc.N` tag makes a pre-release, and isn't pushed to the AUR.
-  The version in `packaging/aur/PKGBUILD` isn't kept current, so to build it by hand run `packaging/aur/update.sh vX.Y.Z` first.
-- AUR setup (once): create an AUR account with an SSH key,
-  add the private key as the `AUR_SSH_PRIVATE_KEY` Actions secret, and optionally the `AUR_GIT_NAME` / `AUR_GIT_EMAIL` Actions variables
-  for the AUR commit author. Then re-run the latest release workflow, or push by hand:
-  `git clone ssh://aur@aur.archlinux.org/vaimage.git` and copy in `packaging/aur/PKGBUILD` and `.SRCINFO` (same for `vaimage-git` from `packaging/aur-git`).
-  After editing `packaging/aur-git/PKGBUILD`, regenerate its `.SRCINFO`: `cd packaging/aur-git && makepkg --printsrcinfo > .SRCINFO`.
+## License
 
-## Layout
-
-```
-src/main.rs            startup, early decode, Qt bootstrap
-src/bridge/            cxx-qt QObjects: Viewer, Settings (QML singleton), plain FFI
-src/decode.rs          format sniffing + decoders
-src/loader.rs          worker pool, priority queue, LRU frame cache
-src/source/            directory, zip, libarchive sources
-cpp/imagecanvas.*      QQuickItem + scene-graph material (the only real C++)
-shaders/               canvas shader (baked with qsb at build time)
-qml/                   Main, FloatingPane, SettingsOverlay (Kirigami), OpenDialog
-```
+[MIT](LICENSE)

@@ -10,3 +10,7 @@
 /packaging/aur/pkg
 /packaging/aur/*.tar.gz
 /packaging/aur/*.pkg.tar.*
+/packaging/aur-git/src
+/packaging/aur-git/pkg
+/packaging/aur-git/vaimage
+/packaging/aur-git/*.pkg.tar.*
