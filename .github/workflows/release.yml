@@ -58,7 +58,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git rust cargo pkgconf librsvg \
             qt6-base qt6-declarative qt6-shadertools qt6-imageformats qt6-svg \
-            kirigami qqc2-desktop-style kimageformats libjpeg-turbo libarchive bzip2 hicolor-icon-theme
+            kirigami qqc2-desktop-style kimageformats libjpeg-turbo libarchive hicolor-icon-theme
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

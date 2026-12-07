@@ -14,7 +14,7 @@ arch=('x86_64')
 url="https://github.com/budsft/vaimage"
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-imageformats' 'qt6-svg' 'kirigami' 'qqc2-desktop-style'
-         'kimageformats' 'libjpeg-turbo' 'libarchive' 'bzip2' 'hicolor-icon-theme'
+         'kimageformats' 'libjpeg-turbo' 'libarchive' 'hicolor-icon-theme'
          'libgcc' 'libstdc++' 'glibc')
 makedepends=('cargo' 'qt6-shadertools' 'pkgconf' 'librsvg')
 optdepends=('libavif: AVIF support through kimageformats'
