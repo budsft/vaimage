@@ -36,7 +36,7 @@ src/decode.rs          format sniffing + decoders
 src/loader.rs          worker pool, priority queue, LRU frame cache
 src/source/            directory, zip, libarchive sources
 cpp/imagecanvas.*      QQuickItem + scene-graph material (the only real C++)
-shaders/               canvas shader (baked with qsb at build time)
+shaders/               canvas and quit button shaders (baked with qsb at build time)
 qml/                   Main, FloatingPane, SettingsOverlay (Kirigami), OpenDialog
 ```
 

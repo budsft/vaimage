@@ -12,13 +12,13 @@ fn find_qsb() -> PathBuf {
     PathBuf::from("qsb")
 }
 
-/// Compile the canvas shaders to .qsb (Qt Shader Baker) so the RHI can use them
+/// Compile the shaders to .qsb (Qt Shader Baker) so the RHI can use them
 /// on any backend (GL / Vulkan). Output goes into OUT_DIR and is embedded via qrc.
 fn bake_shaders() -> PathBuf {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("shaders");
     std::fs::create_dir_all(&out).unwrap();
     let qsb = find_qsb();
-    for name in ["canvas.vert", "canvas.frag"] {
+    for name in ["canvas.vert", "canvas.frag", "glow.frag"] {
         let src = PathBuf::from("shaders").join(name);
         println!("cargo::rerun-if-changed={}", src.display());
         let dst = out.join(format!("{name}.qsb"));
@@ -44,7 +44,7 @@ fn main() {
     let qrc_path = shader_dir.join("shaders.qrc");
     std::fs::write(
         &qrc_path,
-        r#"<RCC><qresource prefix="/vaimage/shaders"><file>canvas.vert.qsb</file><file>canvas.frag.qsb</file></qresource></RCC>"#,
+        r#"<RCC><qresource prefix="/vaimage/shaders"><file>canvas.vert.qsb</file><file>canvas.frag.qsb</file><file>glow.frag.qsb</file></qresource></RCC>"#,
     )
     .unwrap();
 
@@ -52,6 +52,7 @@ fn main() {
         "qml/Main.qml",
         "qml/FloatingPane.qml",
         "qml/PaneButton.qml",
+        "qml/QuitGlow.qml",
         "qml/Osd.qml",
         "qml/SettingsOverlay.qml",
         "qml/OpenDialog.qml",

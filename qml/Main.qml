@@ -109,13 +109,14 @@ Window {
                 if (op === "menu") toggleMenu();
                 else if (op === "pane") Settings.paneAlwaysVisible = true;
                 else if (op === "chrome") chromeLoader.item.forced = true;
+                else if (op === "quithover") chromeLoader.item.forcedQuitHover = true;
                 else if (op === "next") viewer.next();
                 else if (op === "fs") showFullScreen();
                 else if (op.startsWith("zoom")) canvas.setZoomPercentAt(parseFloat(op.slice(4)), width / 2, height / 2);
                 else if (op.startsWith("fit")) canvas.fitMode = parseInt(op.slice(3));
                 else if (op === "r") canvas.rotate(1);
                 else if (op === "h") canvas.flip(true);
-                else if (op.startsWith("menutab")) { toggleMenu(); }
+                else if (op.startsWith("menutab")) { openMenu(); menuLoader.item.currentTab = parseInt(op.slice(7)); }
                 shotTimer.start();
                 return;
             }
@@ -583,6 +584,10 @@ Window {
     Loader {
         id: chromeLoader
         anchors.fill: parent
+        onLoaded: {
+            item.cornerRadius = Qt.binding(() => canvas.radius);
+            item.quitTone = Qt.binding(() => Settings.quitGlow);
+        }
     }
 
     Loader {
