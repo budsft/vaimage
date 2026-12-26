@@ -13,6 +13,7 @@ Item {
     required property var imageCanvas
     required property var appWindow
     property bool opened: false
+    property alias currentTab: tabs.currentIndex
     signal closed
 
     function open() {
@@ -245,6 +246,49 @@ Item {
                                 onMoved: Settings.cornerRadius = value
                             }
                             QQC2.Label { text: Math.round(Settings.cornerRadius) + " px" }
+                        }
+                        RowLayout {
+                            Kirigami.FormData.label: "Quit button glow:"
+                            spacing: Kirigami.Units.smallSpacing
+                            Repeater {
+                                model: ["red", "amber", "plum"]
+                                // The lit window corner in miniature.
+                                QQC2.AbstractButton {
+                                    id: swatch
+                                    required property string modelData
+                                    readonly property bool current: Settings.quitGlow === modelData
+                                    implicitWidth: 66
+                                    implicitHeight: 44
+                                    text: modelData[0].toUpperCase() + modelData.slice(1)
+                                    Accessible.role: Accessible.RadioButton
+                                    Accessible.checked: current
+                                    onClicked: Settings.quitGlow = modelData
+                                    QQC2.ToolTip.text: text
+                                    QQC2.ToolTip.visible: hovered
+                                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: Settings.background
+                                    }
+                                    contentItem: Item {
+                                        QuitGlow {
+                                            anchors.fill: parent
+                                            tone: swatch.modelData
+                                            heat: 1
+                                            flare: swatch.down ? 1 : 0
+                                            area: Qt.size(120, 80)
+                                            corner: 6 * area.width / width
+                                        }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: 6
+                                            color: "transparent"
+                                            border.width: swatch.current || swatch.visualFocus ? 2 : 1
+                                            border.color: swatch.current || swatch.visualFocus ? Kirigami.Theme.highlightColor : "#55888888"
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

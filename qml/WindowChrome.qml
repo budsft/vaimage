@@ -10,6 +10,12 @@ Item {
     required property var pointer
     /// --screenshot op "chrome": show everything regardless of the pointer.
     property bool forced: false
+    /// --screenshot op "quithover": light the quit button up.
+    property bool forcedQuitHover: false
+    /// Radius of the window's corners, 0 when they are square.
+    property real cornerRadius: 0
+    /// Colour of the quit button's light, see QuitGlow.
+    property string quitTone: "amber"
 
     readonly property real px: pointer.mouseX
     readonly property real py: pointer.mouseY
@@ -96,36 +102,63 @@ Item {
         }
     }
 
-    // Quit: top right, in fullscreen too.
-    Rectangle {
+    // Quit: top right, in fullscreen too. A bare × that warms up as the pointer
+    // comes closer and lights up the corner when it is on it.
+    QuitGlow {
         id: quitButton
+
+        readonly property bool lit: quitArea.containsMouse || chrome.forcedQuitHover
+        // 0 at the edge of the zone, 1 at the button.
+        readonly property real closeness: chrome.nearTopRight && !chrome.forced
+            ? Math.max(0, 1 - Math.hypot(chrome.px - chrome.width + width - source.x, chrome.py - source.y) / 90) : 0
+
+        tone: chrome.quitTone
+        heat: lit ? 1 : 0.3 * closeness
+        flare: quitArea.pressed ? 1 : 0
+        corner: chrome.cornerRadius
+        source: Qt.point(width - quitArea.inset - quitArea.width / 2, quitArea.inset + quitArea.height / 2)
+
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: chrome.appWindow.fullscreen ? 14 : 10
-        width: 28
-        height: 28
-        radius: width / 2
-        color: quitArea.containsMouse ? "#e5484d" : "#d91a1a1c"
-        border.color: quitArea.containsMouse ? "transparent" : "#2effffff"
-        opacity: chrome.nearTopRight || quitArea.containsMouse ? 1 : 0
+        width: 210
+        height: 170
+        opacity: chrome.nearTopRight || lit ? 1 : 0
         visible: opacity > 0.01
-        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
 
-        Repeater {
-            model: [45, -45]
-            Rectangle {
-                required property int modelData
-                anchors.centerIn: parent
-                width: 12
-                height: 2
-                radius: 1
-                rotation: modelData
-                color: quitArea.containsMouse ? "white" : "#c8c8c8"
-            }
+        // Lights up quickly, cools down slowly. The durations go by targetValue:
+        // one bound to `lit` would only change after the animation has started.
+        Behavior on opacity {
+            id: fading
+            NumberAnimation { duration: fading.targetValue > 0 ? 160 : 520; easing.type: Easing.OutQuad }
         }
+        Behavior on heat {
+            id: heating
+            NumberAnimation { duration: heating.targetValue === 1 ? 280 : 620; easing.type: Easing.OutCubic }
+        }
+        Behavior on flare { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+
+        // The light stirs when lit and then comes to rest, rather than looping:
+        // a running animation makes the render loop draw every vsync.
+        onLitChanged: if (lit) {
+            stir.to = drift + 1.5;
+            stir.restart();
+        }
+        NumberAnimation {
+            id: stir
+            target: quitButton
+            property: "drift"
+            duration: 5000
+            easing.type: Easing.OutCubic
+        }
+
         MouseArea {
             id: quitArea
-            anchors.fill: parent
+            readonly property int inset: chrome.appWindow.fullscreen ? 14 : 10
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: inset
+            width: 28
+            height: 28
             hoverEnabled: true
             onClicked: chrome.appWindow.close()
         }

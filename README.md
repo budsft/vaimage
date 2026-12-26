@@ -100,7 +100,7 @@ cargo build --release
 | Ctrl+wheel up / down, + / − | Zoom in / out (the wheel zooms around the cursor) |
 | Drag | Pan the image when it is larger than the window. Window edges resize. |
 | Top middle handle | Drag to move the window; double click toggles fullscreen |
-| Top right × | Quit |
+| Top right × | Quit (its glow can be red, amber or plum: menu, View) |
 | R / Shift+R / L, H / V | Rotate, flip |
 | Ctrl+O / Ctrl+Shift+O | Open file / folder |
 | Ctrl+C / Ctrl+Shift+C | Copy image / path |

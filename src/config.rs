@@ -11,6 +11,8 @@ pub struct Config {
     pub background: String,
     pub background_opacity: f64,
     pub corner_radius: f64,
+    /// Colour of the light around the quit button: "red", "amber" or "plum".
+    pub quit_glow: String,
     pub checkerboard: bool,
     pub pixelated_zoom: bool,
     /// What the plain mouse wheel does: 0 scroll the image, 1 change image,
@@ -43,6 +45,7 @@ impl Default for Config {
             background: "#141414".into(),
             background_opacity: 1.0,
             corner_radius: 14.0,
+            quit_glow: "amber".into(),
             checkerboard: true,
             pixelated_zoom: true,
             wheel_action: 0,

@@ -19,6 +19,7 @@ pub mod qobject {
         #[qproperty(QString, background)]
         #[qproperty(f64, background_opacity)]
         #[qproperty(f64, corner_radius)]
+        #[qproperty(QString, quit_glow)]
         #[qproperty(bool, checkerboard)]
         #[qproperty(bool, pixelated_zoom)]
         #[qproperty(i32, wheel_action)]
@@ -68,6 +69,7 @@ pub struct SettingsRust {
     background: QString,
     background_opacity: f64,
     corner_radius: f64,
+    quit_glow: QString,
     checkerboard: bool,
     pixelated_zoom: bool,
     wheel_action: i32,
@@ -101,6 +103,7 @@ impl From<&Config> for SettingsRust {
             background: QString::from(c.background.as_str()),
             background_opacity: c.background_opacity,
             corner_radius: c.corner_radius,
+            quit_glow: QString::from(c.quit_glow.as_str()),
             checkerboard: c.checkerboard,
             pixelated_zoom: c.pixelated_zoom,
             wheel_action: c.wheel_action,
@@ -132,6 +135,7 @@ impl SettingsRust {
             background: self.background.to_string(),
             background_opacity: self.background_opacity,
             corner_radius: self.corner_radius,
+            quit_glow: self.quit_glow.to_string(),
             checkerboard: self.checkerboard,
             pixelated_zoom: self.pixelated_zoom,
             wheel_action: self.wheel_action,
@@ -182,6 +186,7 @@ impl qobject::Settings {
         self.as_mut().set_background(r.background);
         self.as_mut().set_background_opacity(r.background_opacity);
         self.as_mut().set_corner_radius(r.corner_radius);
+        self.as_mut().set_quit_glow(r.quit_glow);
         self.as_mut().set_checkerboard(r.checkerboard);
         self.as_mut().set_pixelated_zoom(r.pixelated_zoom);
         self.as_mut().set_wheel_action(r.wheel_action);
@@ -216,5 +221,19 @@ impl qobject::Settings {
 
     fn config_path(&self) -> QString {
         QString::from(config::path().to_string_lossy().as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quit_glow_survives_a_round_trip_and_old_configs_get_amber() {
+        let old: Config = toml::from_str("corner_radius = 8.0").unwrap();
+        assert_eq!(old.quit_glow, "amber");
+        let cfg = Config { quit_glow: "plum".into(), ..old };
+        let back = SettingsRust::from(&cfg).to_config();
+        assert_eq!(toml::to_string(&back).unwrap(), toml::to_string(&cfg).unwrap());
     }
 }
