@@ -75,7 +75,7 @@ On Debian/Ubuntu, [`packaging/deb/build.sh`](packaging/deb/build.sh) builds a `.
 ## Build & run
 
 ```sh
-# deps (Arch): rust qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-imageformats kirigami
+# deps (Arch): rust mold qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-imageformats kirigami
 #              qqc2-desktop-style kimageformats libjpeg-turbo libarchive
 cargo build --release
 ./target/release/vaimage ~/Pictures/photo.jpg      # or a folder, or a .cbz/.rar/.7z
