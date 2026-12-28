@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QtCore/QPointer>
 #include <QtGui/QColor>
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickItem>
@@ -83,6 +84,9 @@ public:
     Q_INVOKABLE void resetView();
     Q_INVOKABLE void rotate(int quarters);
     Q_INVOKABLE void flip(bool horizontal);
+    /// Whether the wheel event being handled comes from a mouse's wheel, not
+    /// from a touchpad or trackpoint. QML's WheelEvent can't tell.
+    Q_INVOKABLE bool fromMouseWheel() const { return m_mouseWheel; }
 
 Q_SIGNALS:
     void frameIdChanged();
@@ -103,6 +107,7 @@ protected:
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
     void itemChange(ItemChange change, const ItemChangeData &value) override;
     void releaseResources() override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void releaseFrame();
@@ -143,4 +148,7 @@ private:
     QColor m_bg = QColor(20, 20, 20);
     bool m_checker = true;
     bool m_pixelated = true;
+
+    QPointer<QQuickWindow> m_filtered; // window whose wheel events we look at
+    bool m_mouseWheel = true;
 };

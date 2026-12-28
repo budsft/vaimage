@@ -1,6 +1,9 @@
 #include "imagecanvas.h"
 
+#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
+#include <QtGui/QPointingDevice>
+#include <QtGui/QWheelEvent>
 #include <QtQuick/QQuickWindow>
 #include <QtQuick/QSGGeometryNode>
 #include <QtQuick/QSGMaterial>
@@ -564,8 +567,9 @@ void ImageCanvas::setZoomPercentAt(qreal percent, qreal x, qreal y)
     const qreal minZ = std::min(fit, 1.0 / dpr()) * 0.25;
     const qreal maxZ = 64.0 / dpr();
     qreal z = std::clamp(percent / 100.0 / dpr(), minZ, maxZ);
-    // Snap to "fit" and 100% when passing near them.
-    if (std::abs(z - fit) / fit < 0.03)
+    // Snap to "fit" when coming near it, but not when leaving it: fine wheels
+    // zoom in steps too small to get away otherwise.
+    if (std::abs(z - fit) / fit < 0.03 && std::abs(z - fit) < std::abs(m_zoom - fit))
         z = fit;
     const QPointF p(x, y), c(width() / 2, height() / 2);
     const QPointF q = p - c - m_pan;
@@ -639,11 +643,32 @@ void ImageCanvas::geometryChange(const QRectF &newGeometry, const QRectF &oldGeo
 void ImageCanvas::itemChange(ItemChange change, const ItemChangeData &value)
 {
     QQuickItem::itemChange(change, value);
+    if (change == ItemSceneChange) {
+        if (m_filtered)
+            m_filtered->removeEventFilter(this);
+        m_filtered = value.window;
+        if (m_filtered)
+            m_filtered->installEventFilter(this);
+    }
     if (change == ItemDevicePixelRatioHasChanged || change == ItemSceneChange) {
         if (!m_free)
             applyFit();
         viewUpdated();
     }
+}
+
+bool ImageCanvas::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Wheel) {
+        // Wayland marks finger and trackpoint scrolling as synthesized, but
+        // sends every event from the seat's primary device, whatever it is.
+        // X11 marks nothing, but names the right device.
+        static const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+        const auto *w = static_cast<QWheelEvent *>(event);
+        m_mouseWheel = w->source() == Qt::MouseEventNotSynthesized && w->phase() == Qt::NoScrollPhase
+            && (wayland || w->deviceType() != QInputDevice::DeviceType::TouchPad);
+    }
+    return QQuickItem::eventFilter(watched, event);
 }
 
 void ImageCanvas::releaseResources()

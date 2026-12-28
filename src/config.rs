@@ -19,6 +19,9 @@ pub struct Config {
     /// 2 zoom. Ctrl+wheel always zooms. (Replaces the old `wheel_navigates`,
     /// so configs saved before scrolling became the default pick it up.)
     pub wheel_action: i32,
+    /// What a sideways mouse wheel (or wheel tilt) does: 0 scroll across,
+    /// 1 change image, 2 zoom with right = in, 3 zoom with left = in.
+    pub side_wheel_action: i32,
     pub click_navigation: bool,
     pub double_click_fullscreen: bool,
     pub prefetch_ahead: i32,
@@ -49,6 +52,7 @@ impl Default for Config {
             checkerboard: true,
             pixelated_zoom: true,
             wheel_action: 0,
+            side_wheel_action: 0,
             click_navigation: true,
             double_click_fullscreen: true,
             prefetch_ahead: 3,

@@ -89,6 +89,7 @@ cargo build --release
 | Click left / right half | Previous / next |
 | → ← PgDn PgUp | Next / previous |
 | Mouse wheel, Shift+wheel | Scroll the image up / down, left / right (menu: can change image or zoom instead) |
+| Side wheel, wheel tilt | Scroll the image left / right (menu, Navigation: can change image or zoom instead) |
 | Space / Shift+Space | Scroll a page, then next / previous |
 | Home / End | First / last |
 | `]` `[`, Ctrl+→ ← | Next / previous folder or archive |

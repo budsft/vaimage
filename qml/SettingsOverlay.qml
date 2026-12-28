@@ -316,6 +316,12 @@ Item {
                             currentIndex: Settings.wheelAction
                             onActivated: i => Settings.wheelAction = i
                         }
+                        QQC2.ComboBox {
+                            Kirigami.FormData.label: "Side wheel / tilt:"
+                            model: ["Scrolls left / right", "Changes image", "Zooms (right = in)", "Zooms (left = in)"]
+                            currentIndex: Settings.sideWheelAction
+                            onActivated: i => Settings.sideWheelAction = i
+                        }
                         QQC2.CheckBox {
                             Kirigami.FormData.label: "At the ends:"
                             text: "Continue into next / previous folder or archive"
@@ -409,6 +415,7 @@ Item {
                                 ["Click left / right half", "Previous / next"],
                                 ["→ ← PgDn PgUp", "Next / previous"],
                                 ["Wheel, Shift+wheel", "Scroll up / down, left / right"],
+                                ["Side wheel, wheel tilt", "Scroll left / right"],
                                 ["Space / Shift+Space", "Scroll page, then next / previous"],
                                 ["Home / End", "First / last"],
                                 ["] [  or  Ctrl+→ ←", "Next / previous folder or archive"],
