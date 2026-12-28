@@ -8,7 +8,7 @@
 # (qt6-declarative-private-abi (= 6.x.y)). Build once per target release.
 #
 # Build deps (Debian 13 / Ubuntu 26.04), plus Rust from rustup (the distro rustc is too old):
-#   build-essential pkg-config dpkg-dev librsvg2-bin cmake nasm qt6-base-dev qt6-base-dev-tools
+#   build-essential pkg-config dpkg-dev librsvg2-bin cmake nasm mold qt6-base-dev qt6-base-dev-tools
 #   qt6-declarative-dev qt6-declarative-dev-tools qt6-shader-baker libturbojpeg0-dev libarchive-dev
 set -euo pipefail
 
