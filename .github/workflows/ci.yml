@@ -20,7 +20,7 @@ env:
   # Unit tests never open a window; keep Qt from looking for a display anyway.
   QT_QPA_PLATFORM: offscreen
   # vaimage targets Arch: build against Arch's Qt 6, same as the PKGBUILD.
-  BUILD_DEPS: git rust pkgconf qt6-base qt6-declarative qt6-shadertools libjpeg-turbo libarchive
+  BUILD_DEPS: git rust mold pkgconf qt6-base qt6-declarative qt6-shadertools libjpeg-turbo libarchive
 
 # Lint and test run as separate parallel jobs: clippy and a normal build can't share
 # build-script output (cxx-qt-lib's C++ build would run twice in one job).

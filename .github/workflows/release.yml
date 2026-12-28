@@ -56,7 +56,7 @@ jobs:
       - name: Install dependencies
         # Everything in the AUR PKGBUILD's depends + makedepends, so makepkg's dependency check passes.
         run: |
-          pacman -Syu --noconfirm --needed git rust cargo pkgconf librsvg \
+          pacman -Syu --noconfirm --needed git rust cargo mold pkgconf librsvg \
             qt6-base qt6-declarative qt6-shadertools qt6-imageformats qt6-svg \
             kirigami qqc2-desktop-style kimageformats libjpeg-turbo libarchive hicolor-icon-theme
 

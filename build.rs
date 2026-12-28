@@ -38,6 +38,22 @@ fn bake_shaders() -> PathBuf {
     out
 }
 
+/// Link with mold when the C compiler can use it. cxx-qt's build crate avoids GNU ld.bfd by asking
+/// for gold whenever that is installed, but rustc warns that gold is deprecated and buggy.
+/// The last `-fuse-ld` wins, so call this after `CxxQtBuilder::build`. Without mold, cxx-qt's choice stays.
+fn prefer_mold() {
+    // An explicit choice in RUSTFLAGS or a cargo config comes first.
+    if std::env::var("CARGO_ENCODED_RUSTFLAGS").is_ok_and(|f| f.contains("-fuse-ld")) {
+        return;
+    }
+    // Ask the compiler driver, not `mold` itself: GCC before 12 rejects `-fuse-ld=mold`.
+    let cc = std::env::var("RUSTC_LINKER").unwrap_or_else(|_| "cc".into());
+    let probe = Command::new(cc).args(["-fuse-ld=mold", "-Wl,--version"]).output();
+    if probe.is_ok_and(|o| o.status.success()) {
+        println!("cargo::rustc-link-arg=-fuse-ld=mold");
+    }
+}
+
 fn main() {
     let shader_dir = bake_shaders();
     // Copy baked shaders next to a generated qrc so they live at :/vaimage/shaders/*.qsb
@@ -74,4 +90,5 @@ fn main() {
         })
     };
     builder.build();
+    prefer_mold();
 }
