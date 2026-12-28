@@ -23,6 +23,7 @@ pub mod qobject {
         #[qproperty(bool, checkerboard)]
         #[qproperty(bool, pixelated_zoom)]
         #[qproperty(i32, wheel_action)]
+        #[qproperty(i32, side_wheel_action)]
         #[qproperty(bool, click_navigation)]
         #[qproperty(bool, double_click_fullscreen)]
         #[qproperty(i32, prefetch_ahead)]
@@ -73,6 +74,7 @@ pub struct SettingsRust {
     checkerboard: bool,
     pixelated_zoom: bool,
     wheel_action: i32,
+    side_wheel_action: i32,
     click_navigation: bool,
     double_click_fullscreen: bool,
     prefetch_ahead: i32,
@@ -107,6 +109,7 @@ impl From<&Config> for SettingsRust {
             checkerboard: c.checkerboard,
             pixelated_zoom: c.pixelated_zoom,
             wheel_action: c.wheel_action,
+            side_wheel_action: c.side_wheel_action,
             click_navigation: c.click_navigation,
             double_click_fullscreen: c.double_click_fullscreen,
             prefetch_ahead: c.prefetch_ahead,
@@ -139,6 +142,7 @@ impl SettingsRust {
             checkerboard: self.checkerboard,
             pixelated_zoom: self.pixelated_zoom,
             wheel_action: self.wheel_action,
+            side_wheel_action: self.side_wheel_action,
             click_navigation: self.click_navigation,
             double_click_fullscreen: self.double_click_fullscreen,
             prefetch_ahead: self.prefetch_ahead,
@@ -190,6 +194,7 @@ impl qobject::Settings {
         self.as_mut().set_checkerboard(r.checkerboard);
         self.as_mut().set_pixelated_zoom(r.pixelated_zoom);
         self.as_mut().set_wheel_action(r.wheel_action);
+        self.as_mut().set_side_wheel_action(r.side_wheel_action);
         self.as_mut().set_click_navigation(r.click_navigation);
         self.as_mut().set_double_click_fullscreen(r.double_click_fullscreen);
         self.as_mut().set_prefetch_ahead(r.prefetch_ahead);
@@ -235,5 +240,14 @@ mod tests {
         let cfg = Config { quit_glow: "plum".into(), ..old };
         let back = SettingsRust::from(&cfg).to_config();
         assert_eq!(toml::to_string(&back).unwrap(), toml::to_string(&cfg).unwrap());
+    }
+
+    #[test]
+    fn side_wheel_survives_a_round_trip_and_old_configs_keep_scrolling() {
+        let old: Config = toml::from_str("wheel_action = 2").unwrap();
+        assert_eq!((old.wheel_action, old.side_wheel_action), (2, 0));
+        let cfg = Config { side_wheel_action: 3, ..old };
+        let back = SettingsRust::from(&cfg).to_config();
+        assert_eq!((back.wheel_action, back.side_wheel_action), (2, 3));
     }
 }

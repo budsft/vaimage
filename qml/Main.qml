@@ -192,6 +192,9 @@ Window {
         // The release that ends a double-click does nothing more.
         property bool swallowRelease: false
         property real wheelAccum: 0
+        property real sideAccum: 0
+        // How far one wheel notch pans.
+        readonly property real notch: Math.max(60, height * 0.15)
         readonly property bool nearBottom: containsMouse && mouseY > height - Math.max(110, height * 0.16)
 
         function edgesAt(x, y) {
@@ -225,6 +228,28 @@ Window {
         function activity() {
             win.cursorHidden = false;
             hideCursorTimer.restart();
+        }
+
+        function wheelZoom(delta, w) {
+            canvas.zoomAt(Math.pow(1.0018, delta), w.x, w.y);
+            win.osd(Math.round(canvas.zoomPercent) + "%");
+        }
+
+        // A mouse's sideways wheel or wheel tilt; dx > 0 is to the left.
+        function sideWheel(dx, w) {
+            const action = Settings.sideWheelAction;
+            if ((w.modifiers & Qt.ControlModifier) || action >= 2) {
+                wheelZoom(action === 3 ? dx : -dx, w);
+            } else if (action === 1) {
+                sideAccum += dx;
+                if (Math.abs(sideAccum) >= 120) {
+                    if (sideAccum < 0) viewer.next();
+                    else viewer.prev();
+                    sideAccum = 0;
+                }
+            } else if (canvas.pannable) {
+                canvas.panBy(dx / 120 * notch, 0);
+            }
         }
 
         anchors.fill: parent
@@ -302,20 +327,27 @@ Window {
         }
         onWheel: w => {
             activity();
+            // Two-finger swipes always drift sideways, so only a real wheel
+            // counts as a side wheel.
+            const mouseWheel = canvas.fromMouseWheel();
+            if (mouseWheel && w.angleDelta.x !== 0) {
+                sideWheel(w.angleDelta.x, w);
+                if (w.angleDelta.y === 0)
+                    return;
+            }
             const dy = w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x;
             // Ctrl+wheel zooms around the pointer, whatever the wheel is set to.
             if ((w.modifiers & Qt.ControlModifier) || Settings.wheelAction === 2) {
-                canvas.zoomAt(Math.pow(1.0018, dy), w.x, w.y);
-                win.osd(Math.round(canvas.zoomPercent) + "%");
+                wheelZoom(dy, w);
                 return;
             }
             if (Settings.wheelAction === 0) {
-                // Scroll the image; Shift or a sideways wheel scrolls across.
-                // Touchpads report pixels, wheels 120 per notch.
+                // Scroll the image; Shift scrolls across.
+                // Touchpads report pixels, wheels 120 per notch. (Since Qt 6.12
+                // wheels report a few pixels on Wayland too: ignore those.)
                 let px = w.pixelDelta.x, py = w.pixelDelta.y;
-                if (px === 0 && py === 0) {
-                    const notch = Math.max(60, height * 0.15);
-                    px = w.angleDelta.x / 120 * notch;
+                if (mouseWheel || (px === 0 && py === 0)) {
+                    px = mouseWheel ? 0 : w.angleDelta.x / 120 * notch; // sideWheel() had it
                     py = w.angleDelta.y / 120 * notch;
                 }
                 if ((w.modifiers & Qt.ShiftModifier) && px === 0) {
